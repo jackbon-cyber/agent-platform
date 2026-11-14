@@ -120,6 +120,25 @@ class FrameworkAgentInvokerTest {
     }
 
     @Test
+    @DisplayName("2.6 调用过程中抛出异常时归因到执行阶段，且原因含类型但不含堆栈")
+    void anExceptionDuringInvocationIsAttributedToTheExecutionStage() {
+        model.failWith(new IllegalStateException("模型服务端不可达"));
+
+        InvocationResult result = invoker.invoke(handle, "session-1", "你好");
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.error())
+                .as("失败原因须指明发生在执行阶段")
+                .contains("执行阶段");
+        assertThat(result.error())
+                .as("失败原因须含可定位的异常类型或消息")
+                .contains("模型服务端不可达");
+        assertThat(result.error())
+                .as("异常堆栈不得暴露给调用方")
+                .doesNotContain("\tat ");
+    }
+
+    @Test
     @DisplayName("2.6 失败原因不含堆栈")
     void failureReasonCarriesNoStackTrace() {
         InvocationResult result = invoker.invoke(null, "session-1", "你好");
@@ -128,6 +147,32 @@ class FrameworkAgentInvokerTest {
                 .as("异常堆栈不得暴露给调用方")
                 .doesNotContain("\tat ")
                 .doesNotContain("Exception in thread");
+    }
+
+    @Test
+    @DisplayName("2.3 不同会话的状态互不可见")
+    void differentSessionsDoNotSeeEachOthersShortTermMemory() {
+        invoker.invoke(handle, "session-a", "第一个会话的专属内容");
+
+        assertThat(contextOf("session-a"))
+                .as("本会话的短时记忆应含本次输入")
+                .contains("第一个会话的专属内容");
+        assertThat(contextOf("session-b"))
+                .as("另一会话不得看见本会话的短时记忆 —— 会话隔离的落点")
+                .doesNotContain("第一个会话的专属内容");
+    }
+
+    @Test
+    @DisplayName("2.3 同一会话内状态延续")
+    void theSameSessionSeesItsOwnEarlierTurns() {
+        invoker.invoke(handle, "session-a", "第一轮要说的话");
+
+        invoker.invoke(handle, "session-a", "第二轮要说的话");
+
+        assertThat(contextOf("session-a"))
+                .as("同一会话的后一次调用应看得到该会话前一次留下的短时记忆")
+                .contains("第一轮要说的话")
+                .contains("第二轮要说的话");
     }
 
     @Test
@@ -160,6 +205,18 @@ class FrameworkAgentInvokerTest {
                         .doesNotStartWith("io.agentscope");
             }
         }
+    }
+
+    /**
+     * 取出某会话的短时记忆文本。
+     *
+     * @param sessionId 会话标识
+     * @return 会话上下文文本
+     */
+    private String contextOf(String sessionId) {
+        io.agentscope.core.state.AgentState state =
+                frameworkAgent.getDelegate().getAgentState(null, sessionId);
+        return String.join("\n", new AgentStateAccessor(state).conversationContext());
     }
 
     /**

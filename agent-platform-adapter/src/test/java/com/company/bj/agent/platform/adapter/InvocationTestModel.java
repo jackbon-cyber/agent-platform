@@ -37,6 +37,9 @@ final class InvocationTestModel implements Model {
     /** 记录收到过的全部消息文本 —— 用于断言输入确实送达。 */
     private final List<String> receivedMessages = new CopyOnWriteArrayList<>();
 
+    /** 被调用时要抛出的异常；为 {@code null} 时正常返回响应。 */
+    private volatile RuntimeException failure;
+
     /**
      * 把本模型注册到框架的模型注册表。
      *
@@ -46,6 +49,15 @@ final class InvocationTestModel implements Model {
         InvocationTestModel model = new InvocationTestModel();
         ModelRegistry.register(MODEL_NAME, model);
         return model;
+    }
+
+    /**
+     * 让本模型在被调用时抛出异常 —— 用于验证「调用期异常」的失败归因。
+     *
+     * @param failure 要抛出的异常；{@code null} 表示恢复正常
+     */
+    void failWith(RuntimeException failure) {
+        this.failure = failure;
     }
 
     /**
@@ -86,6 +98,9 @@ final class InvocationTestModel implements Model {
             builder.append(message.getTextContent()).append('\n');
         }
         receivedMessages.add(builder.toString());
+        if (failure != null) {
+            throw failure;
+        }
         ChatResponse response = ChatResponse.builder()
                 .id("test-response")
                 .content(List.of(TextBlock.builder().text(RESPONSE_TEXT).build()))

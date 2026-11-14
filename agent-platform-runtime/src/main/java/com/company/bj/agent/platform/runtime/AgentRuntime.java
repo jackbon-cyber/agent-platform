@@ -159,8 +159,10 @@ public final class AgentRuntime implements AgentHandleCache {
             String agentName, String version, String sessionId, String input) {
         String effectiveVersion = resolveEffectiveVersion(agentName, version);
         try {
-            assemble(agentName, effectiveVersion);
-            AgentInvoker.InvocationResult result = invoker.invoke(sessionId, input);
+            // 装配产出的句柄必须传给调用端口 ——
+            // 端口需要据此定位「要调用的那个智能体」，句柄被丢弃则实现无从下手。
+            AgentHandle handle = assemble(agentName, effectiveVersion);
+            AgentInvoker.InvocationResult result = invoker.invoke(handle, sessionId, input);
             auditRun(agentName, effectiveVersion, sessionId, result);
             return result;
         } catch (RuntimeException failure) {

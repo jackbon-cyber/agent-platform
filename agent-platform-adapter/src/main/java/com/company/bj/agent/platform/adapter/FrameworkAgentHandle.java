@@ -40,4 +40,21 @@ final class FrameworkAgentHandle implements AgentHandle {
     public String description() {
         return agent == null ? "" : agent.getDescription();
     }
+
+    /**
+     * 返回框架智能体 —— <b>包级可见</b>的反查通道。
+     *
+     * <p><b>为什么需要它</b>：真实调用必须拿到框架智能体才能驱动它，
+     * 而框架智能体关在本类的私有字段里。真实的调用实现也在 adapter 包内，
+     * 因此把反查能力放在本类（而非 SPI 的 {@link AgentHandle} 上）
+     * 就能让调用实现取到它，<b>又不让框架类型越过 adapter 边界</b>。
+     *
+     * <p><b>为什么不能加在 SPI 契约上</b>：{@link AgentHandle} 明令禁止
+     * 新增返回框架对象或 {@link Object} 的方法 —— 那正是隔离层要消灭的擦除门。
+     *
+     * @return 框架智能体；无框架实现时为 {@code null}
+     */
+    HarnessAgent frameworkAgent() {
+        return agent;
+    }
 }

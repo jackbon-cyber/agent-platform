@@ -103,7 +103,11 @@ class AdapterBoundaryTest {
             com.company.bj.agent.platform.adapter.mcp.StdioMcpClient.class,
             com.company.bj.agent.platform.adapter.mcp.DefaultMcpClientFactory.class,
             com.company.bj.agent.platform.adapter.mcp.McpJsonCodec.class,
-            com.company.bj.agent.platform.adapter.mcp.JacksonMcpJsonCodec.class);
+            com.company.bj.agent.platform.adapter.mcp.JacksonMcpJsonCodec.class,
+            // 框架调用实现 ——
+            // 它驱动框架智能体，但公开签名只含平台类型
+            // （AgentHandle / 字符串 / InvocationResult），框架类型不出签名。
+            FrameworkAgentInvoker.class);
 
     /**
      * <b>框架桥接类型</b> —— 实现框架接口、因而<b>必然</b>在签名上出现框架类型的类型。

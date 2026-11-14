@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.company.bj.agent</groupId>
+    <artifactId>agent-platform-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>agent-platform-starter</artifactId>
+  <packaging>jar</packaging>
+
+  <name>agent-platform-starter</name>
+  <description>智能体平台 Starter：业务工程引入即获得装配入口与配置约定</description>
+
+  <dependencies>
+    <!--
+      starter 依赖 runtime（运行时装配入口与会话管理）与 spi（治理面契约）。
+      它只提供自动配置，业务工程引入 starter 后无需写任何装配代码。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-runtime</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-spi</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      Spring Boot 自动配置：@ConfigurationProperties 与 @ConditionalOnMissingBean
+      来自 spring-boot-autoconfigure；只引入 autoconfigure 而非 starter-web，
+      以免把 Web 栈强加给非 Web 业务工程。
+      版本由父级 spring-boot-dependencies 管理。
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-autoconfigure</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-configuration-processor</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <!--
+                  starter 禁止直接依赖 agentscope-harness，但允许经 core → adapter 间接获得。
+                  继承父级规则（searchTransitive=false，只查直接声明的依赖）。
+                -->
+                <bannedDependencies combine.self="override">
+                  <searchTransitive>false</searchTransitive>
+                  <excludes>
+                    <exclude>io.agentscope:agentscope-harness</exclude>
+                  </excludes>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

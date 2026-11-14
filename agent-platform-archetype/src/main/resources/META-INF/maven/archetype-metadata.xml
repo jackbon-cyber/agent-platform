@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<archetype-descriptor xsi:schemaLocation="https://maven.apache.org/plugins/maven-archetype-plugin/archetype-descriptor/1.1.0 https://maven.apache.org/xsd/archetype-descriptor-1.1.0.xsd"
+                      name="agent-platform-archetype"
+                      xmlns="https://maven.apache.org/plugins/maven-archetype-plugin/archetype-descriptor/1.1.0"
+                      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+
+  <requiredProperties>
+    <!--
+      智能体名称：用于工程名、定义文件名与提示词。
+      默认值 my-agent —— 生成后必须改，但它保证「不改任何参数也能生成出可构建的工程」。
+    -->
+    <requiredProperty key="agentName">
+      <defaultValue>my-agent</defaultValue>
+    </requiredProperty>
+    <!--
+      包名：业务包的根（不含 .tools 后缀）。
+
+      <b>为什么默认值不能是 ${groupId}.${artifactId}</b>：
+      artifactId 常带连字符（如 demo-agent），那不是合法的包名片段，
+      生成出来的工程会直接编译失败。
+
+      <b>为什么工具类在 ${packageName}.tools 下</b>：
+      archetype 的 packaged 语义是「把 packageName 的**最后一段**替换成
+      模板里的包目录」。模板里工具类位于 tools/ 下，
+      于是结果落在 <packageName>/tools/，
+      与文件里的 package ${packageName}.tools; 声明一致。
+    -->
+    <requiredProperty key="packageName">
+      <defaultValue>${groupId}.agent</defaultValue>
+    </requiredProperty>
+    <!--
+      智能体标识：写进 agent.yaml 的 metadata.name。
+      必须符合小写字母开头 + 连字符/数字的标识符规则。
+    -->
+    <requiredProperty key="agentId">
+      <defaultValue>my-agent</defaultValue>
+    </requiredProperty>
+    <!--
+      智能体描述：写进 agent.yaml 的 metadata.description 与系统提示词。
+    -->
+    <requiredProperty key="agentDescription">
+      <defaultValue>由 agent-platform-archetype 生成的智能体</defaultValue>
+    </requiredProperty>
+    <!--
+      模型标识：写进 agent.yaml 的 model.model。
+    -->
+    <requiredProperty key="defaultModel">
+      <defaultValue>qwen3-max</defaultValue>
+    </requiredProperty>
+  </requiredProperties>
+
+  <fileSets>
+    <!--
+      构建描述文件：pom 模板。
+
+      <b>Maven 属性用 @...@ 形式</b>：Velocity 用 ${...} 取 archetype 变量，
+      若 Maven 属性也写成 ${...}，它会被 archetype 当成变量替换掉。
+    -->
+    <fileSet filtered="true" packaged="false" encoding="UTF-8">
+      <directory>archetype-resources</directory>
+      <includes>
+        <include>pom.xml</include>
+      </includes>
+    </fileSet>
+
+    <!--
+      说明文件：落到工程根目录。
+    -->
+    <fileSet filtered="true" packaged="false" encoding="UTF-8">
+      <directory></directory>
+      <includes>
+        <include>README.md</include>
+      </includes>
+    </fileSet>
+
+    <!--
+      智能体定义文件与说明文件。
+
+      <b>为什么它们放在 src/main/resources 下</b>：
+      archetype 的 fileSet directory 会被解析成 jar 内的**精确路径前缀**，
+      只有能被精确匹配上的目录才会被处理。
+      {@code src/main/resources} 能被精确匹配（jar 内确有该路径），
+      而 archetype-resources 根目录下的散落文件无法被精确定位 ——
+      于是那些文件根本不会进入生成结果。
+
+      <b>README.md 的落点</b>：它以 {@code src/main/resources/README.md} 存在，
+      但输出到**工程根目录** —— 这是 archetype 对「说明文件」的惯例落点，
+      也是开发者打开工程第一眼就该看到的位置。
+    -->
+    <fileSet filtered="true" packaged="false" encoding="UTF-8">
+      <directory>src/main/resources</directory>
+      <includes>
+        <include>agent.yaml</include>
+        <include>application.yml</include>
+      </includes>
+    </fileSet>
+
+    <!--
+      工具类骨架：按包名落到 src/main/java/<package>/tools/。
+      packaged=true —— archetype 会用 packageName 自动重定位目录并改写包声明。
+
+      <b>为什么 include 是 **/*.java 而不是 tools/**/*.java</b>：
+      packaged 的语义是「把源文件路径里的**包目录**替换成 packageName」。
+      若 include 写成 tools/**/*.java，archetype 会把 tools/ 当成包目录，
+      替换后得到 src/main/java/<packageName 的**父包**>/tools/ ——
+      目录与文件里的 package 声明**对不上**（少了一层），
+      生成的工程编译必然失败。
+      写成 **/*.java 时源路径里没有包目录，
+      archetype 直接落到 src/main/java/<packageName>/tools/，声明与目录一致。
+    -->
+      <fileSet filtered="true" packaged="true" encoding="UTF-8">
+      <directory>src/main/java</directory>
+      <includes>
+        <include>tools/**/*.java</include>
+      </includes>
+    </fileSet>
+
+    <!--
+      工具类的单元测试骨架。
+    -->
+    <fileSet filtered="true" packaged="true" encoding="UTF-8">
+      <directory>src/test/java</directory>
+      <includes>
+        <include>tools/**/*.java</include>
+      </includes>
+    </fileSet>
+  </fileSets>
+
+</archetype-descriptor>

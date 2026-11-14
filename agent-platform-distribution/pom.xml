@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.company.bj.agent</groupId>
+    <artifactId>agent-platform-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>agent-platform-distribution</artifactId>
+  <packaging>pom</packaging>
+  <name>agent-platform-distribution</name>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <!--
+                  依赖分层：distribution 禁止直接依赖 io.agentscope.harness:*，
+                  但允许经 agent-platform-adapter 间接获得。
+                  searchTransitive=false 使规则只检查直接声明的依赖；
+                  父级 agent-platform/pom.xml 采用同样策略，避免误杀下游模块的传递依赖。
+                  combine.self="override" 用于替换父级规则，避免两条规则并存叠加执行。
+                -->
+                <bannedDependencies combine.self="override">
+                  <searchTransitive>false</searchTransitive>
+                  <excludes>
+                    <exclude>io.agentscope:agentscope-harness</exclude>
+                  </excludes>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

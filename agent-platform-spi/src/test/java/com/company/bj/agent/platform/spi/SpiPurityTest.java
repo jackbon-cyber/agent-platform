@@ -1,0 +1,419 @@
+package com.company.bj.agent.platform.spi;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+
+class SpiPurityTest {
+
+    private static final Path CLASSES_ROOT = Path.of("target", "classes");
+    private static final String FORBIDDEN_PACKAGE = "io/agentscope";
+
+    @Test
+    void spiClassesMustNotReferenceAgentScopeFramework() throws IOException {
+        assertThat(CLASSES_ROOT)
+                .as("SPI compiled classes directory must exist")
+                .isDirectory();
+
+        List<Path> classFiles;
+        try (Stream<Path> paths = Files.walk(CLASSES_ROOT)) {
+            classFiles = paths
+                    .filter(path -> path.toString().endsWith(".class"))
+                    .toList();
+        }
+
+        assertThat(classFiles)
+                .as("SPI compiled classes must not be empty")
+                .isNotEmpty();
+
+        List<String> offendingClasses = classFiles.stream()
+                .filter(SpiPurityTest::containsForbiddenPackage)
+                .map(path -> CLASSES_ROOT.relativize(path).toString())
+                .toList();
+
+        assertThat(offendingClasses)
+                .as("SPI classes must not reference %s", FORBIDDEN_PACKAGE)
+                .isEmpty();
+    }
+
+    private static boolean containsForbiddenPackage(Path classFile) {
+        try {
+            return new String(Files.readAllBytes(classFile), java.nio.charset.StandardCharsets.ISO_8859_1)
+                    .contains(FORBIDDEN_PACKAGE);
+        } catch (IOException exception) {
+            throw new AssertionError("Failed to inspect compiled class: " + classFile, exception);
+        }
+    }
+
+    /**
+     * SPI 的公开契约不得提供返回 {@code Object} 的擦除访问器。
+     *
+     * <p>那等于在 SPI 上开一道绕过隔离层的门：下游模块可借此把框架对象
+     * 强转回来，框架类型因而得以越过边界（R-T4-F6）。
+     */
+    @Test
+    void spiPublicContractsMustNotExposeErasureAccessors() {
+        List<Class<?>> contracts = List.of(
+                com.company.bj.agent.platform.spi.capability.AgentBuilder.class,
+                com.company.bj.agent.platform.spi.capability.PlatformAgentBuilder.class,
+                com.company.bj.agent.platform.spi.capability.ShortTermMemoryPort.class,
+                com.company.bj.agent.platform.spi.capability.WorkingMemoryPort.class,
+                // Minor-1：智能体句柄是平台类型化的引用，不得退化为 Object 擦除。
+                com.company.bj.agent.platform.spi.capability.AgentHandle.class,
+                // Important-1：工作记忆的键值存储契约 —— 端口与能力共用同一实例。
+                com.company.bj.agent.platform.spi.capability.TaskMemoryStore.class,
+                // R-T5-2：记忆契约在 SPI —— 核心的平台语义与 adapter 的技术栈实现共享同一份约定。
+                com.company.bj.agent.platform.spi.memory.LongTermStore.class,
+                com.company.bj.agent.platform.spi.memory.EpisodicStore.class,
+                com.company.bj.agent.platform.spi.memory.MemoryRecord.class,
+                com.company.bj.agent.platform.spi.memory.Episode.class,
+                com.company.bj.agent.platform.spi.memory.MemoryScope.class,
+                com.company.bj.agent.platform.spi.memory.ScopeResolver.class,
+                // 多智能体契约：子智能体声明与留痕出口都在 SPI ——
+                // 框架侧的翻译留在 adapter 内，平台语义留在 core 内。
+                com.company.bj.agent.platform.spi.capability.SubAgentDeclaration.class,
+                com.company.bj.agent.platform.spi.capability.SubAgentTraceSink.class);
+
+        List<String> violations = new java.util.ArrayList<>();
+        for (Class<?> contract : contracts) {
+            for (java.lang.reflect.Method method : contract.getDeclaredMethods()) {
+                if (!java.lang.reflect.Modifier.isPublic(method.getModifiers())) {
+                    continue;
+                }
+                if (method.getReturnType() == Object.class) {
+                    violations.add(contract.getSimpleName() + "." + method.getName() + "()");
+                }
+            }
+        }
+
+        assertThat(violations)
+                .as("SPI 的公开契约不得提供返回 Object 的擦除访问器")
+                .isEmpty();
+    }
+
+    /**
+     * 平台侧的构建契约与端口必须存在于 SPI 层 ——
+     * core 的能力只依赖 SPI 契约，不依赖 adapter 的具体实现（R-T4-F6）。
+     */
+    @Test
+    void platformBuilderContractAndMemoryPortsLiveInTheSpiLayer() {
+        assertThat(com.company.bj.agent.platform.spi.capability.PlatformAgentBuilder.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.capability.ShortTermMemoryPort.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.capability.WorkingMemoryPort.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.capability.PermissionPolicy.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+    }
+
+    /**
+     * 记忆契约必须存在于 SPI 层（R-T5-2）。
+     *
+     * <p>技术栈可替换的契约放在 SPI，core 的平台语义与 adapter 的技术栈实现
+     * 才能共享同一份约定 —— 契约在 core 的话，adapter 无法实现它。
+     */
+    @Test
+    void memoryContractsLiveInTheSpiLayer() {
+        assertThat(com.company.bj.agent.platform.spi.memory.LongTermStore.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.memory.EpisodicStore.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.memory.MemoryRecord.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.memory.Episode.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.memory.MemoryScope.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.memory.ScopeResolver.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.memory.EmbeddingStrategy.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.memory.LexicalBagEmbeddingStrategy.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+    }
+
+    /**
+     * 记忆契约的签名里不得出现任何技术栈类型（R-T5-2）。
+     *
+     * <p>禁止清单：数据库 / 驱动（{@code java.sql.*}、{@code org.postgresql.*}）、
+     * 向量库、记忆框架客户端、HTTP 客户端类型。
+     *
+     * <p>理由：换存储（PostgreSQL → 别的向量库、mem0 → 别的记忆服务）
+     * 时不应改动契约与调用方。若契约签名里出现 {@code java.sql.Connection}，
+     * 「换实现只需换实现类」就无从谈起。
+     */
+    @Test
+    void memoryContractsMustNotExposeTechnologyStackTypes() {
+        List<Class<?>> contracts = List.of(
+                com.company.bj.agent.platform.spi.memory.LongTermStore.class,
+                com.company.bj.agent.platform.spi.memory.EpisodicStore.class,
+                com.company.bj.agent.platform.spi.memory.MemoryRecord.class,
+                com.company.bj.agent.platform.spi.memory.Episode.class,
+                com.company.bj.agent.platform.spi.memory.MemoryScope.class,
+                com.company.bj.agent.platform.spi.memory.ScopeResolver.class,
+                com.company.bj.agent.platform.spi.memory.EmbeddingStrategy.class,
+                com.company.bj.agent.platform.spi.memory.LexicalBagEmbeddingStrategy.class);
+
+        assertNoTechnologyStackTypes(contracts, "记忆契约");
+    }
+
+    /**
+     * 知识与沙箱契约必须存在于 SPI 层（R-T5-2）。
+     *
+     * <p>检索后端与沙箱后端都是技术栈可替换的契约 ——
+     * 放在 SPI，core 的平台语义与 adapter 的技术栈实现才能共享同一份约定。
+     */
+    @Test
+    void knowledgeAndSandboxContractsLiveInTheSpiLayer() {
+        assertThat(com.company.bj.agent.platform.spi.knowledge.KnowledgeProvider.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.knowledge.KnowledgeDocument.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.sandbox.SandboxBackend.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.sandbox.SandboxPolicy.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.sandbox.SandboxIsolationKey.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+    }
+
+    /**
+     * 知识与沙箱契约的签名里不得出现任何技术栈类型（R-T5-2）。
+     *
+     * <p>禁止清单在记忆契约的基础上追加：
+     * 容器编排 API 类型（{@code io.kubernetes.*}、{@code com.github.dockerjava.*}）、
+     * 检索服务 SDK 类型（{@code co.elastic.*}、{@code org.elasticsearch.*} 等）。
+     */
+    @Test
+    void knowledgeAndSandboxContractsMustNotExposeTechnologyStackTypes() {
+        List<Class<?>> contracts = List.of(
+                com.company.bj.agent.platform.spi.knowledge.KnowledgeProvider.class,
+                com.company.bj.agent.platform.spi.knowledge.KnowledgeDocument.class,
+                com.company.bj.agent.platform.spi.knowledge.InMemoryKnowledgeProvider.class,
+                com.company.bj.agent.platform.spi.sandbox.SandboxBackend.class,
+                com.company.bj.agent.platform.spi.sandbox.SandboxPolicy.class,
+                com.company.bj.agent.platform.spi.sandbox.SandboxIsolationKey.class,
+                com.company.bj.agent.platform.spi.sandbox.SandboxInstance.class,
+                com.company.bj.agent.platform.spi.sandbox.SandboxExecution.class,
+                com.company.bj.agent.platform.spi.sandbox.ArtifactDelivery.class);
+
+        assertNoTechnologyStackTypes(contracts, "知识与沙箱契约");
+    }
+
+    /**
+     * 知识与沙箱契约不得提供返回 {@code Object} 的擦除访问器。
+     */
+    @Test
+    void knowledgeAndSandboxContractsMustNotExposeErasureAccessors() {
+        List<Class<?>> contracts = List.of(
+                com.company.bj.agent.platform.spi.knowledge.KnowledgeProvider.class,
+                com.company.bj.agent.platform.spi.knowledge.KnowledgeDocument.class,
+                com.company.bj.agent.platform.spi.sandbox.SandboxBackend.class,
+                com.company.bj.agent.platform.spi.sandbox.SandboxPolicy.class,
+                com.company.bj.agent.platform.spi.sandbox.SandboxIsolationKey.class,
+                com.company.bj.agent.platform.spi.sandbox.SandboxInstance.class,
+                com.company.bj.agent.platform.spi.sandbox.SandboxExecution.class,
+                com.company.bj.agent.platform.spi.sandbox.ArtifactDelivery.class);
+
+        List<String> violations = new java.util.ArrayList<>();
+        for (Class<?> contract : contracts) {
+            for (java.lang.reflect.Method method : contract.getDeclaredMethods()) {
+                if (!java.lang.reflect.Modifier.isPublic(method.getModifiers())) {
+                    continue;
+                }
+                if (method.getReturnType() == Object.class) {
+                    violations.add(contract.getSimpleName() + "." + method.getName() + "()");
+                }
+            }
+        }
+
+        assertThat(violations)
+                .as("知识与沙箱契约不得提供返回 Object 的擦除访问器")
+                .isEmpty();
+    }
+
+    /**
+     * 技能契约必须存在于 SPI 层（R-T5-2）。
+     *
+     * <p>技术栈可替换的契约放在 SPI —— core 的平台语义与 adapter 的
+     * 技术栈实现（Git CLI / JDBC）才能共享同一份约定。
+     */
+    @Test
+    void skillContractsLiveInTheSpiLayer() {
+        assertThat(com.company.bj.agent.platform.spi.skill.SkillRepository.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.skill.SkillDescriptor.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.skill.SkillCandidate.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.skill.SkillCandidateStatus.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.skill.SkillScanner.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.skill.SkillScanResult.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.skill.SkillApproval.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.skill.SkillPromotion.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.skill.SkillLoadFailure.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.skill.SkillUsage.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+    }
+
+    /**
+     * 技能契约的签名里不得出现任何技术栈类型（R-T5-2）。
+     *
+     * <p>禁止清单在记忆与知识/沙箱契约的基础上追加：
+     * Git 客户端类型（{@code org.eclipse.jgit.*}）、Git 命令行类型。
+     * {@code java.sql.*} 已在原清单内 —— 数据库技能来源的实现细节
+     * 不得越过契约层。
+     */
+    @Test
+    void skillContractsMustNotExposeTechnologyStackTypes() {
+        List<Class<?>> contracts = List.of(
+                com.company.bj.agent.platform.spi.skill.SkillRepository.class,
+                com.company.bj.agent.platform.spi.skill.SkillDescriptor.class,
+                com.company.bj.agent.platform.spi.skill.SkillCandidate.class,
+                com.company.bj.agent.platform.spi.skill.SkillCandidateStatus.class,
+                com.company.bj.agent.platform.spi.skill.SkillScanner.class,
+                com.company.bj.agent.platform.spi.skill.SkillScanResult.class,
+                com.company.bj.agent.platform.spi.skill.SkillApproval.class,
+                com.company.bj.agent.platform.spi.skill.SkillPromotion.class,
+                com.company.bj.agent.platform.spi.skill.SkillLoadFailure.class,
+                com.company.bj.agent.platform.spi.skill.SkillUsage.class);
+
+        assertNoTechnologyStackTypes(contracts, "技能契约");
+    }
+
+    /**
+     * 技能契约不得提供返回 {@code Object} 的擦除访问器。
+     */
+    @Test
+    void skillContractsMustNotExposeErasureAccessors() {
+        List<Class<?>> contracts = List.of(
+                com.company.bj.agent.platform.spi.skill.SkillRepository.class,
+                com.company.bj.agent.platform.spi.skill.SkillDescriptor.class,
+                com.company.bj.agent.platform.spi.skill.SkillCandidate.class,
+                com.company.bj.agent.platform.spi.skill.SkillScanner.class,
+                com.company.bj.agent.platform.spi.skill.SkillScanResult.class,
+                com.company.bj.agent.platform.spi.skill.SkillApproval.class,
+                com.company.bj.agent.platform.spi.skill.SkillPromotion.class,
+                com.company.bj.agent.platform.spi.skill.SkillLoadFailure.class,
+                com.company.bj.agent.platform.spi.skill.SkillUsage.class);
+
+        List<String> violations = new java.util.ArrayList<>();
+        for (Class<?> contract : contracts) {
+            for (java.lang.reflect.Method method : contract.getDeclaredMethods()) {
+                if (!java.lang.reflect.Modifier.isPublic(method.getModifiers())) {
+                    continue;
+                }
+                if (method.getReturnType() == Object.class) {
+                    violations.add(contract.getSimpleName() + "." + method.getName() + "()");
+                }
+            }
+        }
+
+        assertThat(violations)
+                .as("技能契约不得提供返回 Object 的擦除访问器")
+                .isEmpty();
+    }
+
+    /**
+     * 断言给定契约的签名中不含任何技术栈类型。
+     *
+     * @param contracts 契约类型清单
+     * @param description 断言描述
+     */
+    private static void assertNoTechnologyStackTypes(List<Class<?>> contracts, String description) {
+        List<String> violations = new java.util.ArrayList<>();
+        for (Class<?> contract : contracts) {
+            for (java.lang.reflect.Method method : contract.getDeclaredMethods()) {
+                checkType(method.getGenericReturnType(), contract, "方法 " + method.getName() + " 的返回类型", violations);
+                for (int index = 0; index < method.getGenericParameterTypes().length; index++) {
+                    checkType(
+                            method.getGenericParameterTypes()[index],
+                            contract,
+                            "方法 " + method.getName() + " 的第 " + (index + 1) + " 个参数",
+                            violations);
+                }
+            }
+            for (java.lang.reflect.Constructor<?> constructor : contract.getDeclaredConstructors()) {
+                for (int index = 0; index < constructor.getGenericParameterTypes().length; index++) {
+                    checkType(
+                            constructor.getGenericParameterTypes()[index],
+                            contract,
+                            "构造器第 " + (index + 1) + " 个参数",
+                            violations);
+                }
+            }
+            java.lang.reflect.RecordComponent[] components = contract.getRecordComponents();
+            if (components != null) {
+                for (java.lang.reflect.RecordComponent component : components) {
+                    checkType(component.getGenericType(), contract, "字段 " + component.getName(), violations);
+                }
+            }
+        }
+
+        assertThat(violations)
+                .as("%s不得暴露任何技术栈类型", description)
+                .isEmpty();
+    }
+
+    /**
+     * 判断类型（含泛型实参、数组元素类型）是否属于被禁的技术栈。
+     *
+     * @param type      待检查的类型
+     * @param owner     拥有该签名的类型
+     * @param position  签名位置描述
+     * @param violations 违规收集器
+     */
+    private static void checkType(
+            java.lang.reflect.Type type,
+            Class<?> owner,
+            String position,
+            List<String> violations) {
+        if (type instanceof Class<?> raw) {
+            String name = raw.getName();
+            boolean forbidden = name.startsWith("java.sql.")
+                    || name.startsWith("javax.sql.")
+                    || name.startsWith("org.postgresql.")
+                    || name.startsWith("org.springframework.jdbc.")
+                    || name.startsWith("io.agentscope.")
+                    || name.contains("mem0")
+                    || name.contains("pgvector")
+                    || name.startsWith("software.amazon.awssdk")
+                    || name.startsWith("com.fasterxml.jackson.")
+                    // 容器编排与容器客户端类型 —— 沙箱契约不得依赖它们。
+                    || name.startsWith("io.kubernetes.")
+                    || name.startsWith("com.github.dockerjava.")
+                    || name.startsWith("com.google.cloud.")
+                    // 检索服务 SDK 类型 —— 知识契约不得依赖它们。
+                    || name.startsWith("co.elastic.")
+                    || name.startsWith("org.elasticsearch.")
+                    || name.startsWith("com.microsoft.azure.search.")
+                    || name.startsWith("dev.langchain4j.")
+                    || name.startsWith("org.springframework.ai.");
+            if (forbidden) {
+                violations.add(owner.getSimpleName() + " 的" + position + " 引用了 " + name);
+            }
+            if (raw.isArray()) {
+                checkType(raw.getComponentType(), owner, position, violations);
+            }
+            return;
+        }
+        if (type instanceof java.lang.reflect.ParameterizedType parameterized) {
+            checkType(parameterized.getRawType(), owner, position, violations);
+            for (java.lang.reflect.Type argument : parameterized.getActualTypeArguments()) {
+                checkType(argument, owner, position, violations);
+            }
+        }
+    }
+}

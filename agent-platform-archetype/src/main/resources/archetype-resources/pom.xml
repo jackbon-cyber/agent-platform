@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>${groupId}</groupId>
+  <artifactId>${artifactId}</artifactId>
+  <version>${version}</version>
+  <packaging>jar</packaging>
+
+  <name>${artifactId}</name>
+  <description>${agentDescription}</description>
+
+  <properties>
+    <java.version>21</java.version>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    <agent-platform.version>0.1.0-SNAPSHOT</agent-platform.version>
+    <junit.version>5.10.5</junit.version>
+    <assertj.version>3.26.3</assertj.version>
+  </properties>
+
+  <dependencies>
+    <!--
+      智能体平台装配入口：引入它即获得「按定义装配出可运行智能体」的能力。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-starter</artifactId>
+      <version>${agent-platform.version}</version>
+    </dependency>
+    <!--
+      智能体定义模型与校验器：agent.yaml 的结构由它定义。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-spec</artifactId>
+      <version>${agent-platform.version}</version>
+    </dependency>
+    <!--
+      脚手架 Maven 插件：提供 agent:validate / agent:package goal。
+      它既是构建插件，也是工具方法注解的来源（@AgentTool / @Parameter）。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-maven-plugin</artifactId>
+      <version>${agent-platform.version}</version>
+      <scope>provided</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <version>${assertj.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+        <configuration>
+          <release>21</release>
+          <parameters>true</parameters>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.2.5</version>
+      </plugin>
+      <!--
+        智能体平台的打包插件。
+
+        执行 `mvn agent:validate` 校验定义文件；
+        执行 `mvn agent:package` 产出可发布的制品包。
+      -->
+      <plugin>
+        <groupId>com.company.bj.agent</groupId>
+        <artifactId>agent-platform-maven-plugin</artifactId>
+        <version>${agent-platform.version}</version>
+        <configuration>
+          <specFile>src/main/resources/agent.yaml</specFile>
+          <toolPackages>
+            <toolPackage>${packageName}.tools</toolPackage>
+          </toolPackages>
+        </configuration>
+        <executions>
+          <!--
+            把 agent:package 绑定到 package 阶段。
+
+            <b>为什么必须显式绑定</b>：goal 声明了 defaultPhase=PACKAGE，
+            但 Maven <b>不会</b>因为 defaultPhase 就自动执行它 ——
+            只有被 <executions> 绑定（或命令行显式调用）时，goal 才会进入生命周期。
+            少了这段绑定，agent:package 永不执行，
+            制品包（zip 构件）就不会被 attach，mvn install 也装不进仓库。
+
+            <b>为什么绑定比命令行调用更可靠</b>：attach 出来的构件只存在于
+            <b>当次构建的 project model</b> 里。命令行分两次调用
+            （先 agent:package 再 install）时，install 是<b>另一个 Maven 进程</b>，
+            它看不到上一次 attach 的构件 —— 结果只装了 jar，没装 zip，
+            引用方按坐标解析不到制品包。绑进生命周期后，
+            package 与 install 在<b>同一次构建</b>里执行，构件才真的装得进去。
+          -->
+          <execution>
+            <id>default-package</id>
+            <phase>package</phase>
+            <goals>
+              <goal>package</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

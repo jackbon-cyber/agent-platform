@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.company.bj.agent</groupId>
+  <artifactId>agent-platform-parent</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+
+  <name>agent-platform-parent</name>
+  <description>智能体平台底座脚手架</description>
+
+  <modules>
+    <module>agent-platform-bom</module>
+    <module>agent-platform-spi</module>
+    <module>agent-platform-spec</module>
+    <module>agent-platform-adapter</module>
+    <module>agent-platform-core</module>
+    <module>agent-platform-runtime</module>
+    <module>agent-platform-server</module>
+    <module>agent-platform-starter</module>
+    <module>agent-platform-archetype</module>
+    <!-- TODO(Task 9): agent-platform-maven-plugin 落地 mojo 后须把 packaging 改回 maven-plugin -->
+    <module>agent-platform-maven-plugin</module>
+    <module>agent-platform-config</module>
+    <module>agent-platform-e2e</module>
+    <module>agent-platform-distribution</module>
+  </modules>
+
+  <properties>
+    <java.version>21</java.version>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    <agentscope.version>2.0.4</agentscope.version>
+    <spring-boot.version>3.3.5</spring-boot.version>
+    <!--
+      opentelemetry / pgvector 的版本由 io.agentscope:agentscope-dependencies-bom:2.0.4 管理，
+      此处不定义同名属性，避免与 BOM 提供的版本冲突（导入 BOM 优先）。
+    -->
+    <junit.version>5.10.5</junit.version>
+    <assertj.version>3.26.3</assertj.version>
+    <!--
+      Jackson 版本由 com.fasterxml.jackson:jackson-bom 统一管理（databind / core / annotations 三件套同版本）。
+      取 2.17.2，与 spring-boot-dependencies:3.3.5 管理的 jackson-bom 版本一致；
+      该 BOM 导入顺序在 agentscope BOM 之前，避免版本劈裂。
+    -->
+    <jackson.version>2.17.2</jackson.version>
+    <!--
+      OpenTelemetry 显式版本：Spring Boot 3.3.5 自身管理 1.37.0，agentscope BOM 管理 1.61.0。
+      显式声明 1.61.0 并在 spring-boot-dependencies 之后导入 opentelemetry-bom，
+      保住 agentscope 传递依赖的较新版本（两者 GA 相同，先导入者胜出）。
+    -->
+    <opentelemetry.version>1.61.0</opentelemetry.version>
+    <!--
+      SnakeYAML：YAML 声明格式的解析实现（agent-platform-spec 使用）。
+      该库只出现在实现层，公开契约签名不暴露它 —— 见 spec README 的「依赖约束」。
+      <b>版本由父 POM 的 dependencyManagement 统一管理</b>：spring-boot-dependencies:3.3.5
+      确实托管 org.yaml:snakeyaml（对应 2.2），若不在本 POM 显式声明并置于该 BOM 导入之前，
+      各模块会解析出不同版本（spec 用 2.3、spi/adapter/core 被改写为 2.2）。
+    -->
+    <snakeyaml.version>2.3</snakeyaml.version>
+    <!--
+      H2：长期记忆持久化语义的<b>真实 SQL 引擎</b>守护（5.2）。
+      本机拉不到 pgvector/postgres 镜像，pgvector 专属路径（<=> 算子 / HNSW 索引）
+      只能由 SQL 结构守护覆盖；而「重启后仍可读」「跨实例一致」「软删除」
+      「归并不丢信息」这四条<b>持久化语义</b>与 pgvector 无关，
+      它们必须在某个真实数据库上被真正执行，否则等于没有测试。
+      H2 2.3.x 提供 PostgreSQL 兼容模式，足以承载这些语义。
+      显式管理并置于 spring-boot-dependencies 导入之前 —— spring-boot-dependencies
+      也托管 H2（3.3.5 对应 2.2.224），不显式管理会解析出旧版本。
+    -->
+    <h2.version>2.3.232</h2.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <!--
+        BOM 导入顺序说明（重要）：
+        Maven 对同一 GA 由「先导入的 BOM 优先」。因此本工程把 Spring Boot / Jackson / JUnit
+        的 BOM 放在 io.agentscope:agentscope-dependencies-bom 之前导入，
+        以免被 agentscope BOM 管理的同名构件版本抢占：
+
+          - agentscope BOM 管理 jackson-bom 2.21.1、junit-bom 6.0.2、spring-boot-autoconfigure 4.0.4
+          - 若 agentscope BOM 先导入：Jackson 三件套版本劈裂（databind 与 core/annotations 不同版）、
+            JUnit 实际版本被抬到 6.0.2、spring-boot-autoconfigure 变成 4.0.4
+            （与 Spring Boot 3.3.5 主体二进制不兼容）
+
+        最终顺序为：opentelemetry-bom → spring-boot-dependencies → jackson-bom → junit-bom
+        → assertj → agentscope-dependencies-bom。
+
+        其中 opentelemetry-bom 置于最前，是为了保住 agentscope 传递依赖的较新版本 1.61.0
+        （Spring Boot 3.3.5 自身管理 1.37.0）；它只影响 io.opentelemetry:* 的 GA，
+        不影响 Spring Boot 自身构件（spring-boot-autoconfigure 等仍为 3.3.5）。
+      -->
+      <!-- BOM 导入顺序见下方注释：Spring Boot / Jackson / JUnit 的 BOM 必须先于 agentscope BOM 导入 -->
+      <!--
+        opentelemetry-bom 显式导入并置于 spring-boot-dependencies 之前：
+        Spring Boot 3.3.5 自身管理 opentelemetry-bom 1.37.0，而 io.agentscope BOM 管理 1.61.0。
+        二者 GA 相同、由先导入者胜出，故此处显式导入 1.61.0 以保住 agentscope 传递依赖的较新版本。
+        注意：这只影响 io.opentelemetry:* 的 GA，不影响 Spring Boot 自身构件
+        （spring-boot-autoconfigure 等仍为 3.3.5）。
+      -->
+      <dependency>
+        <groupId>io.opentelemetry</groupId>
+        <artifactId>opentelemetry-bom</artifactId>
+        <version>${opentelemetry.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <!--
+        SnakeYAML 显式管理为 ${snakeyaml.version}：
+        <b>为什么必须显式管理</b>：spring-boot-dependencies 确实托管 org.yaml:snakeyaml
+        （3.3.5 对应 2.2）。若只在 spec 模块写死版本而不在父 POM 统一管理，
+        则 spec 模块解析 2.3、而依赖 spec 的 spi / adapter / core 会被 Spring Boot BOM
+        改写成 2.2 —— 造成「编译于 2.3、运行于 2.2」的版本漂移。
+        依赖本项目的其它工程也会各自解析出不同版本。
+        <b>位置要求</b>：必须置于 spring-boot-dependencies 导入<b>之前</b> ——
+        Maven 同 GA 由先导入者胜出。
+      -->
+      <dependency>
+        <groupId>org.yaml</groupId>
+        <artifactId>snakeyaml</artifactId>
+        <version>${snakeyaml.version}</version>
+      </dependency>
+      <!--
+        H2 显式管理为 ${h2.version}：
+        <b>为什么必须显式管理</b>：spring-boot-dependencies 确实托管 com.h2database:h2
+        （3.3.5 对应 2.2.224）。本工程要的是 2.3.232 —— 2.2.x 的 PostgreSQL 兼容模式
+        在数组与类型处理上与 2.3.x 差异明显，持久化语义守护会因版本漂移而失真。
+        <b>位置要求</b>：必须置于 spring-boot-dependencies 导入<b>之前</b> ——
+        Maven 同 GA 由先导入者胜出。
+      -->
+      <dependency>
+        <groupId>com.h2database</groupId>
+        <artifactId>h2</artifactId>
+        <version>${h2.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring-boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>com.fasterxml.jackson</groupId>
+        <artifactId>jackson-bom</artifactId>
+        <version>${jackson.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.junit</groupId>
+        <artifactId>junit-bom</artifactId>
+        <version>${junit.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.assertj</groupId>
+        <artifactId>assertj-core</artifactId>
+        <version>${assertj.version}</version>
+      </dependency>
+      <!--
+        agentscope BOM 放在最后：它只托管 GA 唯一的 io.agentscope:* 构件版本（不受前置 BOM 影响），
+        其管理的 opentelemetry / pgvector 等传递依赖版本保持最新（1.61.0 / 0.1.6）。
+      -->
+      <dependency>
+        <groupId>io.agentscope</groupId>
+        <artifactId>agentscope-dependencies-bom</artifactId>
+        <version>${agentscope.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>3.13.0</version>
+          <configuration>
+            <release>${maven.compiler.release}</release>
+            <parameters>true</parameters>
+          </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>3.2.5</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-enforcer-plugin</artifactId>
+          <version>3.4.1</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <requireJavaVersion>
+                  <version>[21,)</version>
+                </requireJavaVersion>
+                <!--
+                  分层约束：agentscope-harness 只允许 agent-platform-adapter 引用。
+
+                  searchTransitive=false 的理由（Enforcer 3.4.1 实测）：
+                    规则只检查本模块"直接声明"的依赖，不检查经上游模块传递进来的依赖。
+                  这正好落实契约语义「禁止直接依赖 harness，但允许经 adapter 间接获得」——
+                  若使用 searchTransitive=true，下游模块（runtime/server/starter 等）
+                  仅仅因为经 adapter 传递获得 harness 就会被误杀，依赖分层在真实拓扑下不可用。
+
+                  本规则由全部子模块继承；agent-platform-spi、agent-platform-spec、
+                  agent-platform-core、agent-platform-adapter 及各下游模块
+                  均以 combine.self="override" 显式覆盖本规则（说明见各自 pom 内注释）。
+                -->
+                <bannedDependencies>
+                  <searchTransitive>false</searchTransitive>
+                  <excludes>
+                    <exclude>io.agentscope:agentscope-harness</exclude>
+                  </excludes>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

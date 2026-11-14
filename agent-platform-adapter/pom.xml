@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.company.bj.agent</groupId>
+    <artifactId>agent-platform-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>agent-platform-adapter</artifactId>
+  <packaging>jar</packaging>
+  <name>agent-platform-adapter</name>
+  <description>AgentScope 框架适配隔离层（框架类型唯一合法出口）</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-spi</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      adapter 是唯一允许引用 io.agentscope:* 的模块：
+      harness 承载框架侧智能体实现，core 承载框架无关的消息 / 状态类型。
+      agentscope-dependencies-bom 只托管第三方传递依赖（jackson / junit / reactor 等），
+      不托管 io.agentscope:* 自身构件，因此这里显式引用父 pom 的 ${agentscope.version}（= 2.0.4），
+      保证全部 io.agentscope:* 构件版本一致。
+    -->
+    <dependency>
+      <groupId>io.agentscope</groupId>
+      <artifactId>agentscope-harness</artifactId>
+      <version>${agentscope.version}</version>
+    </dependency>
+    <!--
+      Jackson：MCP 客户端的 JSON-RPC 编解码需要 JSON 序列化与反序列化。
+      版本由父级 jackson-bom 统一管理。此处显式声明而非依赖传递引入 ——
+      传递依赖会随上游变更而消失，届时 MCP 客户端会在编译期断裂。
+    -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <!--
+      PostgreSQL 驱动：长期记忆的默认实现（PostgreSQL + pgvector）走真实 JDBC。
+      驱动只在 adapter 层出现 —— spi 契约与 core 平台语义里不含任何数据库类型。
+      版本由父级 spring-boot-dependencies 管理。
+    -->
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+    </dependency>
+    <!--
+      Testcontainers：pgvector 集成测试用。
+      本机 Docker 拉不到 pgvector/postgres 镜像，集成测试以 JUnit 5 Assumptions
+      条件执行 —— 无 Docker 时明确跳过；契约语义由内存实现始终承载。
+      版本由父级 spring-boot-dependencies 管理。
+    -->
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!--
+      H2：长期记忆持久化语义的真实 SQL 引擎守护（5.2）。
+      pgvector 集成测试在本机因拉不到 pgvector/postgres 镜像而条件执行，
+      但「重启后仍可读」「跨实例一致」「软删除」「归并不丢信息」
+      这四条语义与 pgvector 无关 —— 它们必须始终被真正执行。
+      H2 以 PostgreSQL 兼容模式承载这些语义（仅测试作用域，不进生产 classpath）。
+    -->
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <resources>
+      <!--
+        版本兼容矩阵文档以模块根目录的 COMPATIBILITY.md 为唯一真源，
+        构建时复制到 classpath，使测试无需依赖当前工作目录即可读取。
+        （单一真源：文档只维护一份，构建期复制，避免两份副本漂移。）
+      -->
+      <resource>
+        <directory>${project.basedir}</directory>
+        <includes>
+          <include>COMPATIBILITY.md</include>
+        </includes>
+        <targetPath>${project.build.outputDirectory}</targetPath>
+      </resource>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+    </resources>
+    <!--
+      构建目录挪到 target 之外（Windows 环境适配）。
+      原因：target/surefire-reports 会被 IDE 索引器或残留的 fork 句柄长期占用，
+      maven-clean-plugin 无法删除它 —— clean 失败会让整个 reactor 停在 adapter 模块。
+      换到 target 之外后，clean 永远碰不到那个被锁的目录。
+      构建语义不变（编译产物与报告的相对关系由 Maven 自行处理）。
+    -->
+    <directory>${project.basedir}/build</directory>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <!--
+                  adapter 是唯一允许直接引用 io.agentscope.harness:* 的模块，
+                  因此豁免父 pom 的 harness 封杀规则。
+                  combine.self="override" 用法说明（已实测 Enforcer 3.4.1 语义）：
+                    - excludes 是禁止清单，命中即封杀；
+                    - includes 是豁免清单，命中 includes 即豁免；
+                    - excludes=* 会封杀全部依赖，因此必须同时用 includes=* 全量豁免。
+                -->
+                <bannedDependencies combine.self="override">
+                  <searchTransitive>true</searchTransitive>
+                  <excludes>
+                    <exclude>*</exclude>
+                  </excludes>
+                  <includes>
+                    <include>*</include>
+                  </includes>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

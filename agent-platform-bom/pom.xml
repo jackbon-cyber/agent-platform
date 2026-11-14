@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!--
+    本 BOM 自包含：不声明 <parent>，避免继承聚合父 pom 的 dependencyManagement，
+    保证被外部工程 <dependencyManagement><scope>import</scope> 引入时语义清晰。
+    坐标由本文件独立声明，版本与聚合父 pom 保持一致。
+  -->
+  <groupId>com.company.bj.agent</groupId>
+  <artifactId>agent-platform-bom</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+
+  <name>agent-platform-bom</name>
+  <description>智能体平台依赖版本清单</description>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>com.company.bj.agent</groupId>
+        <artifactId>agent-platform-spi</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+      </dependency>
+      <dependency>
+        <groupId>com.company.bj.agent</groupId>
+        <artifactId>agent-platform-spec</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+      </dependency>
+      <dependency>
+        <groupId>com.company.bj.agent</groupId>
+        <artifactId>agent-platform-adapter</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+      </dependency>
+      <dependency>
+        <groupId>com.company.bj.agent</groupId>
+        <artifactId>agent-platform-core</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+      </dependency>
+      <dependency>
+        <groupId>com.company.bj.agent</groupId>
+        <artifactId>agent-platform-runtime</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+      </dependency>
+      <dependency>
+        <groupId>com.company.bj.agent</groupId>
+        <artifactId>agent-platform-server</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+      </dependency>
+      <dependency>
+        <groupId>com.company.bj.agent</groupId>
+        <artifactId>agent-platform-starter</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+      </dependency>
+      <dependency>
+        <groupId>com.company.bj.agent</groupId>
+        <artifactId>agent-platform-config</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+      </dependency>
+      <dependency>
+        <groupId>com.company.bj.agent</groupId>
+        <artifactId>agent-platform-archetype</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <type>pom</type>
+      </dependency>
+      <dependency>
+        <groupId>com.company.bj.agent</groupId>
+        <artifactId>agent-platform-maven-plugin</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+      </dependency>
+      <dependency>
+        <groupId>com.company.bj.agent</groupId>
+        <artifactId>agent-platform-e2e</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <type>pom</type>
+      </dependency>
+      <dependency>
+        <groupId>com.company.bj.agent</groupId>
+        <artifactId>agent-platform-distribution</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <type>pom</type>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+</project>

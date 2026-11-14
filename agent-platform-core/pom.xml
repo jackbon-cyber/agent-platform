@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.company.bj.agent</groupId>
+    <artifactId>agent-platform-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>agent-platform-core</artifactId>
+  <packaging>jar</packaging>
+  <name>agent-platform-core</name>
+  <description>能力装配运行时：按定义装配出可运行智能体</description>
+
+  <dependencies>
+    <!--
+      core 依赖 spi（契约）与 spec（定义模型），并依赖 adapter（框架实现出口）。
+      core 不直接声明 io.agentscope:agentscope-harness —— 框架类型只经 adapter 间接获得，
+      核心的字节码里不得出现 io/agentscope 字符串（CoreBoundaryTest 守护）。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-spi</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-spec</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-adapter</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      Jackson：链路数据以 JSONL 落盘（每行一条链路记录），
+      需要 JSON 序列化与反序列化。版本由父级 jackson-bom 统一管理。
+    -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <!--
+      Micrometer：运行指标（运行次数、时延、token 消耗、工具调用次数、队列深度）
+      以 Micrometer 的 MeterRegistry 暴露，可被标准的指标采集系统抓取。
+      版本由父级 spring-boot-dependencies 管理。
+    -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-core</artifactId>
+    </dependency>
+    <!--
+      Reactor：会话事件流以 Flux 暴露，供前端实时订阅。
+      版本由 agentscope BOM 传递的 reactor-core 决定。
+    -->
+    <dependency>
+      <groupId>io.projectreactor</groupId>
+      <artifactId>reactor-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <!--
+                  依赖分层：core 禁止直接依赖 agentscope-harness，但允许经 adapter 间接获得。
+                  searchTransitive=false 使规则只检查直接声明的依赖；
+                  父级 agent-platform/pom.xml 采用同样策略，避免误杀下游模块的传递依赖。
+
+                  core 禁止"直接"依赖 io.agentscope.harness:*，但允许经 agent-platform-adapter
+                  间接获得（契约：core 不得直接依赖 harness，可经 adapter 间接依赖）。
+                  combine.self="override" 用于替换父 pom 的规则，否则两条规则会并存叠加执行。
+
+                  Enforcer 3.4.1 实测语义（已用最小工程验证）：
+                    - excludes 是禁止清单，命中即封杀；
+                    - includes 是豁免清单，命中 includes 即豁免；
+                    - searchTransitive=false 时仅检查直接依赖。
+                -->
+                <bannedDependencies combine.self="override">
+                  <searchTransitive>false</searchTransitive>
+                  <excludes>
+                    <exclude>io.agentscope:agentscope-harness</exclude>
+                  </excludes>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

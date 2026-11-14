@@ -1,0 +1,44 @@
+# 应用配置 —— ${agentId}
+#
+# <b>凭据一律不写在本文件里</b>：需要密钥的地方只写环境变量名，
+# 由运行时的环境提供。这样配置文件可以安全地提交到版本库。
+#
+# <b>为什么这里不写「环境变量:默认值」形式</b>：
+# 本文件是 archetype 的**过滤模板** —— 模板引擎（Velocity）会把美元符号加花括号
+# 当成变量引用，于是 Spring 的占位符语法会与模板语法打架（生成时报解析错误）。
+# 因此本文件只写**字面值**，环境变量的<b>名字</b>写在注释里；
+# 需要覆盖时由部署环境用外部配置（环境变量 / 配置中心）覆盖，而不是改本文件。
+
+spring:
+  application:
+    name: ${artifactId}
+  main:
+    # 由 agent-platform-starter 装配智能体；业务侧无需手工创建 Agent。
+    banner-mode: "off"
+
+agent:
+  platform:
+    # 智能体定义文件的位置 —— 与 agent:validate / agent:package 使用的路径一致。
+    spec-file: src/main/resources/agent.yaml
+    # 平台地址（由配置向导页面产出的 agent-platform-config.json 决定）
+    # 覆盖用的环境变量名：AGENT_PLATFORM_BASE_URL
+    base-url: https://agent-platform.internal
+    # 平台鉴权 token 的**环境变量名** —— 不写 token 值本身。
+    token-env: AGENT_PLATFORM_TOKEN
+    # 默认租户
+    default-tenant: default
+    # 默认模型
+    default-model: ${defaultModel}
+
+  observability:
+    # OTLP 采集端点
+    # 覆盖用的环境变量名：OTEL_EXPORTER_OTLP_ENDPOINT
+    otlp-endpoint: http://otel-collector:4317
+    service-name: ${artifactId}
+    # 链路采样率
+    sample-ratio: 1.0
+
+logging:
+  level:
+    root: INFO
+    com.company.bj.agent.platform: INFO

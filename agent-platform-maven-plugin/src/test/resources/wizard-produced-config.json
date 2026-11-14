@@ -1,0 +1,41 @@
+{
+  "organization": {
+    "name": "边检科技",
+    "shortName": "bjkj",
+    "domain": "com.company.bj",
+    "product": "agent"
+  },
+  "coordinates": {
+    "groupId": "com.company.bj",
+    "artifactIdPrefix": "agent-platform",
+    "version": "1.0.0-SNAPSHOT",
+    "packageRoot": "com.company.bj"
+  },
+  "nexus": {
+    "enabled": true,
+    "url": "https://nexus.internal/repository/maven-releases/",
+    "snapshotUrl": "https://nexus.internal/repository/maven-snapshots/",
+    "serverId": "nexus-internal"
+  },
+  "platform": {
+    "baseUrl": "https://agent-platform.internal",
+    "defaultModel": "qwen3-max",
+    "defaultTenant": "default",
+    "tokenEnv": "AGENT_PLATFORM_TOKEN"
+  },
+  "observability": {
+    "otlpEndpoint": "http://otel-collector:4317",
+    "serviceName": "agent-platform",
+    "sampleRatio": 1.0
+  },
+  "capabilities": [
+    "memory.shortterm",
+    "memory.working",
+    "rag.generic",
+    "sandbox",
+    "skills",
+    "mcp.client",
+    "tracing",
+    "permission"
+  ]
+}

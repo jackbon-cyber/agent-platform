@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.company.bj.agent</groupId>
+    <artifactId>agent-platform-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>agent-platform-maven-plugin</artifactId>
+
+  <!--
+    packaging 由 jar 改为 maven-plugin —— 本模块现在真的落地了 mojo
+    （agent:validate / agent:package / agent:deploy / agent:run），
+    之前的 jar 占位是为了让 reactor 在无 mojo 类时能构建通过。
+    改回 maven-plugin 后，本模块可作为 <plugin> 被工程引用。
+  -->
+  <packaging>maven-plugin</packaging>
+  <name>agent-platform-maven-plugin</name>
+  <description>智能体脚手架 Maven 插件：agent:validate / agent:package / agent:deploy / agent:run</description>
+
+  <prerequisites>
+    <maven>3.9.0</maven>
+  </prerequisites>
+
+  <dependencies>
+    <!--
+      Maven Plugin API：本模块提供 mojo，必须依赖它。
+      版本：3.9.6 —— 与本机使用的 Maven 3.9.16 同一大版本，避免 API 不兼容。
+    -->
+    <dependency>
+      <groupId>org.apache.maven</groupId>
+      <artifactId>maven-plugin-api</artifactId>
+      <version>3.9.6</version>
+      <scope>provided</scope>
+    </dependency>
+    <!--
+      Maven Core：需要 MavenProject / Settings / Artifact 等构建期对象。
+      同样为 provided —— 由 Maven 运行时注入，不打进插件制品。
+    -->
+    <dependency>
+      <groupId>org.apache.maven</groupId>
+      <artifactId>maven-core</artifactId>
+      <version>3.9.6</version>
+      <scope>provided</scope>
+    </dependency>
+    <!--
+      maven-plugin-annotations：提供 @Mojo / @Parameter 注解。
+      注解处理器由 maven-plugin-plugin 生成插件描述符（plugin.xml）。
+    -->
+    <dependency>
+      <groupId>org.apache.maven.plugin-tools</groupId>
+      <artifactId>maven-plugin-annotations</artifactId>
+      <version>3.13.1</version>
+      <scope>provided</scope>
+    </dependency>
+
+    <!--
+      agent-platform-spec：定义模型与校验器。
+      agent:validate 的第一类与第二类校验直接复用 AgentSpecParser.parseStrict
+      —— 不重写一套规则，避免「YAML 放行、插件拒绝」的分叉。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-spec</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      agent-platform-config：脚手架配置契约。
+      Plugin 与 Archetype 读的是**同一份** ScaffoldConfig 结构
+      —— 三方共用同一结构这条要求由它承载。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-config</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      agent-platform-spi：治理面契约。
+      agent:deploy 通过 AgentRegistryClient 契约与平台注册中心交互 ——
+      依赖的是**接口**而非 server 的实现类，因此换成本地进程内实现或未来的 HTTP 实现时，
+      插件代码一行不改。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-spi</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      Jackson：描述清单（manifest.json）以 JSON 落盘。
+    -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!--
+      agent-platform-server（**仅测试作用域**）：8.8 要求「deploy 必须真调平台，不能用 mock 冒充」。
+      本模块的集成测试会真的起一个 Spring Boot 平台进程（RANDOM_PORT），
+      用真实的 HTTP 通道完成注册 —— 断言的是真的平台行为，不是替身。
+
+      **仅测试作用域**是刻意的：生产用的插件制品里绝不能拖进 Spring 运行时。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-server</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <!--
+      spring-boot-starter-test（**仅测试作用域**）：集成测试要起真实的平台进程，
+      需要 {@code @SpringBootTest} / {@code @LocalServerPort} 这套测试夹具。
+      同样仅限测试作用域 —— 生产用的插件制品里绝不能拖进 Spring 运行时。
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-plugin-plugin</artifactId>
+        <version>3.13.1</version>
+        <configuration>
+          <goalPrefix>agent</goalPrefix>
+        </configuration>
+        <executions>
+          <execution>
+            <id>default-descriptor</id>
+            <goals>
+              <goal>descriptor</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <!--
+                  依赖分层：maven-plugin 禁止直接依赖 io.agentscope.harness:*。
+                  searchTransitive=false 使规则只检查直接声明的依赖；
+                  父级 agent-platform/pom.xml 采用同样策略，避免误杀下游模块的传递依赖。
+                  combine.self="override" 用于替换父级规则，避免两条规则并存叠加执行。
+                -->
+                <bannedDependencies combine.self="override">
+                  <searchTransitive>false</searchTransitive>
+                  <excludes>
+                    <exclude>io.agentscope:agentscope-harness</exclude>
+                  </excludes>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

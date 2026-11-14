@@ -1,0 +1,37 @@
+spring:
+  application:
+    name: agent-platform-server
+  main:
+    banner-mode: "off"
+
+server:
+  port: ${AGENT_PLATFORM_PORT:8080}
+
+agent-platform:
+  # 租户标识：单租户阶段的默认租户。切多租户时由 TenantResolver 实现按令牌解析。
+  tenant-id: ${AGENT_PLATFORM_TENANT_ID:default}
+  # 取会话轮次的最长等待毫秒数：大于 0 表示后到的并发请求等待；等于 0 表示立即拒绝。
+  session-turn-wait-millis: ${AGENT_PLATFORM_SESSION_TURN_WAIT_MILLIS:5000}
+  # 会话事件流的回放条数：新订阅者能收到最近这么多条历史事件。
+  session-event-replay-limit: ${AGENT_PLATFORM_SESSION_EVENT_REPLAY_LIMIT:1024}
+  # 凭据加密密钥（Base64 编码的 16/24/32 字节）。留空则生成随机密钥（仅限本地开发）。
+  credential-key: ${AGENT_PLATFORM_CREDENTIAL_KEY:}
+  # 凭据加密密钥标识：密钥轮换后凭据仍带旧的标识，不会被误用新密钥解开。
+  credential-key-id: ${AGENT_PLATFORM_CREDENTIAL_KEY_ID:default-key}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,env,loggers
+  endpoint:
+    health:
+      show-details: always
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: agent-platform-server
+    description: 智能体平台服务端（注册中心、共享授权、会话、凭据、审计治理面）

@@ -1,0 +1,138 @@
+# 智能体定义 —— ${agentId}
+#
+# <b>能力开关就在这个文件里</b>：修改下面的 capabilities 列表即可调整智能体的能力，
+# 无需改动任何 Java 代码。改完执行 `mvn agent:validate` 校验，`mvn agent:package` 打包。
+#
+# <b>可用的能力标识</b>（契约全表 14 项，标识不可拼写）：
+#   memory.shortterm  短期记忆   memory.working    工作记忆
+#   memory.longterm   长期记忆   memory.episodic   情景记忆
+#   rag.generic       通用检索   rag.ontology      本体检索（本期无实现，声明会在装配期报错）
+#   sandbox           沙箱       skills            技能
+#   mcp.client        MCP 客户端 mcp.server        MCP 服务端（本期仅声明识别）
+#   tracing           链路追踪   permission        权限管控
+#   multiagent        多智能体   toolsearch        工具检索（本期无实现）
+#
+# <b>模板预置的是「已实现」的能力</b>：下面 8 项都有对应的能力实现，
+# 照抄即可得到一份能装配、能打包的定义。
+# 若要启用尚未实现的能力（如 rag.ontology），
+# 会在装配期得到可定位的错误 —— 平台不静默忽略。
+#
+# <b>多智能体（multiagent）怎么用</b>：在下面加一段 subAgents 声明，
+# 并启用 multiagent 能力即可。子智能体的权限只能收紧 ——
+# tools 清单必须是本文件 tools 段已知工具的子集，超出即在装配期被拒绝。
+
+apiVersion: v1
+kind: Agent
+metadata:
+  name: ${agentId}
+  version: 1.0.0
+  description: ${agentDescription}
+  owner: platform-team
+model:
+  provider: openai
+  model: ${defaultModel}
+  parameters:
+    temperature: 0.2
+    maxTokens: 4096
+  fallbackModel: ${defaultModel}
+  maxIterations: 10
+  executionTimeout: 60000
+sysPrompt: 你是一个名为「${agentId}」的智能体。${agentDescription}
+capabilities:
+  # ① 短期记忆：会话内对话缓冲
+  - id: memory.shortterm
+    config:
+      maxMessages: 20
+      maxTokens: 4096
+  # ② 工作记忆：跨会话的任务缓冲
+  - id: memory.working
+    config:
+      maxTasks: 50
+      maxItemsPerTask: 20
+      eviction: LRU
+  # ③ 通用知识检索：topK 决定检索多少条，injectLimit 决定注入多少条
+  - id: rag.generic
+    config:
+      topK: 5
+      injectLimit: 3
+      knowledgeIds:
+        - default-knowledge
+      provider: local-lexical
+  # ④ 沙箱：隔离执行环境
+  - id: sandbox
+    config:
+      timeoutSeconds: 60
+      idleTimeoutSeconds: 300
+      cpuLimit: 1.0
+      memoryLimitMb: 512
+      ephemeralStorageMb: 1024
+      isolation: CONTAINER
+      imageWhitelist:
+        - python:3.12
+      leaseWaitPolicy: WAIT
+      leaseWaitSeconds: 30
+  # ⑤ 技能：启用既有的业务技能清单
+  - id: skills
+    config:
+      maxSkills: 32
+      enabledSkills: []
+      disabledSkills: []
+      requireApproval: false
+      scanEnabled: true
+      unusedThresholdDays: 90
+  # ⑥ MCP 客户端：连接受管控的外部工具
+  - id: mcp.client
+    config:
+      timeoutMillis: 20000
+      initializationTimeoutMillis: 5000
+      transport: SSE
+      namespace: default
+      servers: []
+      disabledTools: []
+      defaultPolicy: REQUIRE_APPROVAL
+      perToolPolicy: {}
+      rateLimit: 20
+      rateLimitWindowSeconds: 60
+      onServerFailure: CONTINUE
+  # ⑦ 链路追踪
+  - id: tracing
+    config:
+      enabled: 1.0
+      exporter: OTLP
+  # ⑧ 权限管控：默认策略 + 逐工具策略
+  - id: permission
+    config:
+      defaultPolicy: REQUIRE_APPROVAL
+      perTool:
+        query-order: ALLOW
+      knownTools:
+        - query-order
+tools:
+  # 工具声明：与工具类骨架中的 @AgentTool 方法一一对应。
+  # 改工具类的方法名或 @AgentTool 标识后，记得同步这里 —— 两边对不上时
+  # `mvn agent:validate` 会报错。
+  - id: query-order
+    permissionPolicy: ALLOW
+    config:
+      topK: 5
+sessionPolicy:
+  timeout: 300000
+  maxTurns: 20
+  historyWindow: 10
+  persistent: false
+# <b>子智能体（可选）</b>：删掉整段即无子智能体。
+# 启用方法：① 取消上面 capabilities 段里 multiagent 能力的注释；
+#           ② 在这里声明 subAgents。
+# <b>权限只能收紧</b>：tools 清单必须是上面 tools 段已知工具的子集，
+# 声明了父级没有的工具会在装配期被拒绝并指明具体工具名。
+#
+# subAgents:
+#   - name: order-checker
+#     description: 负责核对订单状态与发货进度的子智能体
+#     ref: order-checker@1.0.0
+#     capabilities:
+#       - memory.shortterm
+#     tools:
+#       - query-order
+#     exposeToUser: false
+#     maxIters: 5

@@ -1,0 +1,17 @@
+# 能力标识全表（14 项，契约不得增删改拼写）。
+# 本文件与 agent-platform-spec/README.md、agent-platform-spi/README.md 中的清单同源，
+# 由 SpecValidatorTest 的一致性测试守护，防止文档与实现漂移。
+memory.shortterm
+memory.working
+memory.longterm
+memory.episodic
+rag.generic
+rag.ontology
+sandbox
+skills
+mcp.client
+mcp.server
+tracing
+multiagent
+permission
+toolsearch

@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.company.bj.agent</groupId>
+    <artifactId>agent-platform-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>agent-platform-server</artifactId>
+  <packaging>jar</packaging>
+
+  <name>agent-platform-server</name>
+  <description>智能体平台服务端：注册中心、共享授权、会话、凭据与审计治理面</description>
+
+  <dependencies>
+    <!--
+      server 依赖 runtime（会话管理与运行时装配入口）、spi（治理面契约）
+      与 core（装配门面）。框架类型只经 core → adapter 间接获得，
+      server 的公开签名与字节码都不出现 io/agentscope。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-runtime</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-spi</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-spec</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      Spring Boot：REST API、Actuator 端点与自动配置。
+      版本由父级 spring-boot-dependencies 统一管理。
+      只引入 web / actuator 两个 starter，不引入数据源 starter ——
+      本期用进程内存储，不引入数据库。
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <!--
+                  server 禁止直接依赖 agentscope-harness，但允许经 core → adapter 间接获得。
+                  继承父级规则（searchTransitive=false，只查直接声明的依赖）。
+                -->
+                <bannedDependencies combine.self="override">
+                  <searchTransitive>false</searchTransitive>
+                  <excludes>
+                    <exclude>io.agentscope:agentscope-harness</exclude>
+                  </excludes>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+        <version>${spring-boot.version}</version>
+        <configuration>
+          <mainClass>com.company.bj.agent.platform.server.PlatformServerApplication</mainClass>
+          <!--
+            **可执行包必须挂 classifier**（本批修复的真实构建缺陷）。
+
+            <b>问题形态</b>：spring-boot-maven-plugin 的 {@code repackage} 目标
+            默认把<b>主构件</b>（无 classifier 的 jar）替换成「可执行胖包」——
+            胖包里的业务类位于 {@code BOOT-INF/classes/} 之下，
+            <b>不在 jar 根目录</b>。于是任何以 {@code <dependency>} 依赖本模块的工程
+            （例如 agent-platform-maven-plugin 的集成测试需要
+            {@code PlatformServerApplication} 这个类）在编译期
+            「程序包 com.company.bj.agent.platform.server 不存在」。
+
+            <b>为什么是构建缺陷而不是测试写错</b>：
+            本模块是<b>库</b>（被别的模块依赖），同时又提供可执行包。
+            「库」与「可执行包」是两种不同的交付形态，
+            胖包替换主构件会把库的交付形态毁掉。
+
+            <b>修法</b>：给可执行包加 {@code exec} classifier ——
+            主构件保持为<b>普通 jar</b>（类在根目录，可被依赖方正常编译），
+            可执行胖包以 {@code -exec.jar} 并存，两种形态各归其位。
+            部署时用 {@code java -jar agent-platform-server-<version>-exec.jar}。
+          -->
+          <classifier>exec</classifier>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>repackage</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

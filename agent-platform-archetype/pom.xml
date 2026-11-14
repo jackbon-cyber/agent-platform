@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.company.bj.agent</groupId>
+    <artifactId>agent-platform-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>agent-platform-archetype</artifactId>
+
+  <!--
+    packaging=maven-archetype —— 本模块产出可被 `mvn archetype:generate` 使用的工程模板。
+    archetype-packaging 需要 archetype-packaging 插件，该插件随 Maven 发行版提供。
+  -->
+  <packaging>maven-archetype</packaging>
+  <name>agent-platform-archetype</name>
+  <description>智能体工程骨架模板：构建描述、定义文件、工具类骨架、应用配置与说明文件</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <!--
+      archetype-packaging 扩展：提供 packaging=maven-archetype 的生命周期映射。
+      它必须作为**构建扩展**引入 —— 否则 Maven 认不出 maven-archetype 这个 packaging，
+      会在读 POM 阶段就报「Unknown packaging」。
+    -->
+    <extensions>
+      <extension>
+        <groupId>org.apache.maven.archetype</groupId>
+        <artifactId>archetype-packaging</artifactId>
+        <version>3.2.1</version>
+      </extension>
+    </extensions>
+    <plugins>
+      <!--
+        maven-archetype-plugin：提供 archetype:integration-test 等 goal。
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-archetype-plugin</artifactId>
+        <version>3.2.1</version>
+        <configuration>
+          <ignoreEOLStyle>true</ignoreEOLStyle>
+        </configuration>
+      </plugin>
+      <!--
+        测试编译也需显式绑定 —— maven-archetype 的生命周期里没有 test-compile 阶段。
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+        <executions>
+          <execution>
+            <id>default-testCompile</id>
+            <phase>test-compile</phase>
+            <goals>
+              <goal>testCompile</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <!--
+        surefire 显式绑定到 test 阶段。
+
+        <b>为什么必须显式绑定</b>：
+        maven-archetype 的生命周期映射里，test 阶段<b>不包含</b> surefire ——
+        也就是说本模块的测试在标准的 `mvn test` 下**根本不会跑**。
+        「测试存在但从不执行」比「没有测试」更危险：
+        它让人以为模板资源的结构、端到端生成都被守着。
+        显式绑定后，模板结构测试与端到端生成测试才真正进入常规构建。
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.2.5</version>
+        <executions>
+          <execution>
+            <id>default-test</id>
+            <phase>test</phase>
+            <goals>
+              <goal>test</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <!--
+                  依赖分层：archetype 禁止直接依赖 io.agentscope.harness:*，
+                  但允许经 agent-platform-adapter 间接获得。
+                  searchTransitive=false 使规则只检查直接声明的依赖；
+                  父级 agent-platform/pom.xml 采用同样策略，避免误杀下游模块的传递依赖。
+                  combine.self="override" 用于替换父级规则，避免两条规则并存叠加执行。
+                -->
+                <bannedDependencies combine.self="override">
+                  <searchTransitive>false</searchTransitive>
+                  <excludes>
+                    <exclude>io.agentscope:agentscope-harness</exclude>
+                  </excludes>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

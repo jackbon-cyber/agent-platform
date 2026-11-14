@@ -1,0 +1,358 @@
+package com.company.bj.agent.platform.starter;
+
+import com.company.bj.agent.platform.core.AgentAssembler;
+import com.company.bj.agent.platform.core.registry.DefaultCapabilityRegistry;
+import com.company.bj.agent.platform.runtime.AgentInvoker;
+import com.company.bj.agent.platform.runtime.AgentRuntime;
+import com.company.bj.agent.platform.runtime.session.SessionEventStream;
+import com.company.bj.agent.platform.runtime.session.SessionManager;
+import com.company.bj.agent.platform.runtime.store.InMemoryAgentDefinitionStore;
+import com.company.bj.agent.platform.runtime.store.InMemoryAgentShareStore;
+import com.company.bj.agent.platform.runtime.store.InMemoryAgentVersionStore;
+import com.company.bj.agent.platform.runtime.store.InMemoryAuditEventStore;
+import com.company.bj.agent.platform.runtime.store.InMemoryCurrentVersionPointer;
+import com.company.bj.agent.platform.runtime.store.InMemorySessionEventStore;
+import com.company.bj.agent.platform.runtime.store.GovernanceAuditStoreRecorder;
+import com.company.bj.agent.platform.runtime.tenant.DefaultTenantResolver;
+import com.company.bj.agent.platform.runtime.tenant.TenantFilter;
+import com.company.bj.agent.platform.spi.governance.AgentHandleCache;
+import com.company.bj.agent.platform.spi.governance.CurrentVersionPointer;
+import com.company.bj.agent.platform.spi.governance.GovernanceAuditRecorder;
+import com.company.bj.agent.platform.spi.governance.TenantResolver;
+import com.company.bj.agent.platform.spi.governance.store.AgentDefinitionStore;
+import com.company.bj.agent.platform.spi.governance.store.AgentShareStore;
+import com.company.bj.agent.platform.spi.governance.store.AgentVersionStore;
+import com.company.bj.agent.platform.spi.governance.store.AuditEventStore;
+import com.company.bj.agent.platform.spi.governance.store.SessionEventStore;
+import java.time.Clock;
+import java.util.UUID;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+
+/**
+ * 智能体平台 Starter 的自动配置。
+ *
+ * <p><b>业务工程引入 starter 即获得装配入口与配置约定</b>：
+ * 引入依赖后无需写任何 {@code @Bean}，
+ * {@link AgentRuntime}（运行时装配入口）与 {@link SessionManager}
+ * （会话管理）即已就绪。
+ *
+ * <p><b>全部 Bean 都带 {@link ConditionalOnMissingBean}</b>：
+ * 业务工程自己定义了同名 Bean 时，平台的默认实现<b>让位</b> ——
+ * 这让业务方可以逐个替换平台的默认装配，而不必整体禁用自动配置。
+ *
+ * <p><b>配置约定</b>：前缀 {@code agent-platform}，
+ * 键与 {@link AgentPlatformProperties} 一一对应，
+ * 每个键都实际影响行为（无"登记了但不生效"的键）。
+ */
+@AutoConfiguration
+@EnableConfigurationProperties(AgentPlatformProperties.class)
+public class AgentPlatformAutoConfiguration {
+
+    /**
+     * 时钟。
+     *
+     * @return UTC 时钟
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public Clock agentPlatformClock() {
+        return Clock.systemUTC();
+    }
+
+    /**
+     * 租户解析器 —— 单租户默认实现。
+     *
+     * <p>业务工程可自定义 {@link TenantResolver} Bean 覆盖它，
+     * 从而在<b>不改业务代码</b>的前提下切换为多租户。
+     *
+     * @param properties 配置属性
+     * @return 租户解析器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public TenantResolver agentPlatformTenantResolver(AgentPlatformProperties properties) {
+        return new DefaultTenantResolver(properties.tenantIdOrDefault());
+    }
+
+    /**
+     * 租户过滤守卫。
+     *
+     * @param tenantResolver 租户解析器
+     * @return 租户过滤守卫
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public TenantFilter agentPlatformTenantFilter(TenantResolver tenantResolver) {
+        return new TenantFilter(tenantResolver);
+    }
+
+    /**
+     * 智能体定义存储。
+     *
+     * @param tenantFilter 租户过滤守卫
+     * @return 定义存储
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AgentDefinitionStore agentDefinitionStore(TenantFilter tenantFilter) {
+        return new InMemoryAgentDefinitionStore(tenantFilter);
+    }
+
+    /**
+     * 智能体版本存储。
+     *
+     * @param tenantFilter 租户过滤守卫
+     * @return 版本存储
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AgentVersionStore agentVersionStore(TenantFilter tenantFilter) {
+        return new InMemoryAgentVersionStore(tenantFilter);
+    }
+
+    /**
+     * 共享关系存储。
+     *
+     * @param tenantFilter 租户过滤守卫
+     * @return 共享关系存储
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AgentShareStore agentShareStore(TenantFilter tenantFilter) {
+        return new InMemoryAgentShareStore(tenantFilter);
+    }
+
+    /**
+     * 会话存储 —— 承载会话状态与轮次占用（并发控制）。
+     *
+     * @param tenantFilter 租户过滤守卫
+     * @return 会话存储
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public com.company.bj.agent.platform.spi.governance.store.AgentSessionStore agentSessionStore(
+            TenantFilter tenantFilter) {
+        return new com.company.bj.agent.platform.runtime.store.InMemoryAgentSessionStore(
+                tenantFilter);
+    }
+
+    /**
+     * 会话事件存储。
+     *
+     * @param tenantFilter 租户过滤守卫
+     * @return 事件存储
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public SessionEventStore sessionEventStore(TenantFilter tenantFilter) {
+        return new InMemorySessionEventStore(tenantFilter);
+    }
+
+    /**
+     * 审计事件存储。
+     *
+     * @param tenantFilter 租户过滤守卫
+     * @return 审计事件存储
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AuditEventStore auditEventStore(TenantFilter tenantFilter) {
+        return new InMemoryAuditEventStore(tenantFilter);
+    }
+
+    /**
+     * 治理面审计出口 —— 运行期动作（工具调用、权限拒绝、运行成败）经此进入审计中心。
+     *
+     * <p>业务工程可自定义 {@link GovernanceAuditRecorder} Bean 覆盖它
+     * （例如接外部审计系统）。
+     *
+     * @param auditEventStore 审计事件存储
+     * @param tenantFilter    租户过滤守卫
+     * @param clock           时钟
+     * @return 治理面审计出口
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public GovernanceAuditRecorder governanceAuditRecorder(
+            AuditEventStore auditEventStore, TenantFilter tenantFilter, Clock clock) {
+        return new GovernanceAuditStoreRecorder(auditEventStore, tenantFilter, clock);
+    }
+
+    /**
+     * 「当前生效版本」指针存储 —— 注册中心与运行时装配入口共享同一份事实。
+     *
+     * @param tenantFilter 租户过滤守卫
+     * @return 指针存储
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public CurrentVersionPointer currentVersionPointer(TenantFilter tenantFilter) {
+        return new InMemoryCurrentVersionPointer(tenantFilter);
+    }
+
+    /**
+     * 默认智能体 —— 由配置键 {@code agent-platform.agent-name} 与
+     * {@code agent-platform.agent-version} 决定。
+     *
+     * <p><b>两个键都配置时才产出</b>：缺一个就不产出这个 Bean ——
+     * 「配了却不生效」与「配了一半」都不该被静默接受。
+     *
+     * @param properties 配置属性
+     * @return 默认智能体
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(
+            prefix = "agent-platform",
+            name = {"agent-name", "agent-version"})
+    public DefaultAgent defaultAgent(AgentPlatformProperties properties) {
+        return new DefaultAgent(
+                properties.agentNameOrDefault(), properties.agentVersionOrDefault());
+    }
+
+    /**
+     * 会话事件流。
+     *
+     * @param properties 配置属性
+     * @return 事件流
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public SessionEventStream sessionEventStream(AgentPlatformProperties properties) {
+        return new SessionEventStream(properties.eventReplayLimitOrDefault());
+    }
+
+    /**
+     * 调用端口的默认实现 —— <b>明确失败</b>。
+     *
+     * <p>业务方需要真实调用时定义自己的 {@link AgentInvoker} Bean 即可覆盖它。
+     *
+     * @return 调用端口
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AgentInvoker agentInvoker() {
+        return new com.company.bj.agent.platform.runtime.UnboundAgentInvoker();
+    }
+
+    /**
+     * 能力注册表。
+     *
+     * @return 能力注册表
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public DefaultCapabilityRegistry capabilityRegistry() {
+        return DefaultCapabilityRegistry.withAdapterBuilder();
+    }
+
+    /**
+     * 装配门面 —— 业务工程按定义装配出可运行智能体的单一入口。
+     *
+     * @param registry 能力注册表
+     * @param clock    时钟
+     * @return 装配门面
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AgentAssembler agentAssembler(DefaultCapabilityRegistry registry, Clock clock) {
+        return AgentAssembler.create(registry, clock);
+    }
+
+    /**
+     * 会话管理器 —— 会话生命周期、事件记录与并发控制。
+     *
+     * @param sessionStore   会话存储
+     * @param eventStore     事件存储
+     * @param eventStream    事件流
+     * @param tenantResolver 租户解析器
+     * @param properties     配置属性
+     * @param clock          时钟
+     * @param auditRecorder  治理面审计出口 —— 运行期动作经此进入审计中心
+     * @return 会话管理器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public SessionManager sessionManager(
+            com.company.bj.agent.platform.spi.governance.store.AgentSessionStore sessionStore,
+            SessionEventStore eventStore,
+            SessionEventStream eventStream,
+            TenantResolver tenantResolver,
+            AgentPlatformProperties properties,
+            Clock clock,
+            GovernanceAuditRecorder auditRecorder) {
+        return new SessionManager(
+                sessionStore, eventStore, eventStream,
+                () -> UUID.randomUUID().toString(),
+                tenantResolver, clock, properties.turnWaitMillisOrDefault(),
+                auditRecorder);
+    }
+
+    /**
+     * 运行时装配入口。
+     *
+     * <p>业务方通过它按智能体名称与版本装配并调用智能体。
+     *
+     * @param assembler       装配门面
+     * @param versionStore    版本存储
+     * @param invoker         调用端口
+     * @param tenantResolver  租户解析器
+     * @param currentVersions 「当前生效版本」指针 —— 与注册中心共享同一份事实
+     * @param auditRecorder   治理面审计出口 —— 运行成败经此进入审计中心
+     * @return 运行时装配入口
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public AgentRuntime agentRuntime(
+            AgentAssembler assembler,
+            AgentVersionStore versionStore,
+            AgentInvoker invoker,
+            TenantResolver tenantResolver,
+            CurrentVersionPointer currentVersions,
+            GovernanceAuditRecorder auditRecorder) {
+        return new AgentRuntime(
+                assembler, versionStore, invoker, tenantResolver, currentVersions, auditRecorder);
+    }
+
+    /**
+     * 运行期句柄缓存的失效出口 —— 治理面在版本指针变更后经此丢弃旧句柄。
+     *
+     * <p><b>为什么嵌入式路径也要暴露</b>：治理面（注册中心服务）可能由业务方
+     * 自行装配并注入本端口。若嵌入式路径不提供这个端口，
+     * 业务方的注册中心只能拿到「无操作」实现 ——
+     * 版本指针变了而运行期仍命中旧句柄，
+     * 也就是「修复代码存在但生产装配没接上」型缺陷。
+     *
+     * <p><b>为什么返回同一个实例</b>：本 Bean 返回的正是
+     * {@code agentRuntime} Bean 本身（以端口类型暴露），
+     * 因此容器里只有一个运行期对象，
+     * 失效通知必然打在真正持有缓存的那个实例上。
+     *
+     * <p><b>为什么标 {@code @Primary}</b>：{@link AgentRuntime} 自身实现了
+     * {@link AgentHandleCache}，以具体类型注册的 {@code agentRuntime} Bean
+     * <b>也</b>匹配该端口类型 —— 不标首选就会变成
+     * {@code NoUniqueBeanDefinitionException}。
+     *
+     * <p><b>为什么 Bean 名带 {@code agentPlatform} 前缀</b>：
+     * 服务端形态下，{@code PlatformServerConfiguration} 也暴露一个同名端口 Bean。
+     * 两者 Bean 名若相同，容器会按「后注册覆盖先注册」处理，
+     * 而覆盖时保留的是<b>先注册者的类型信息</b> ——
+     * 会出现「Bean 名是 agentHandleCache，实际类型却是 AgentRuntime」的类型错配。
+     * 用<b>不同的 Bean 名</b>让两者共存，靠 {@code @ConditionalOnMissingBean}
+     * 决定谁生效，靠 {@code @Primary} 决定注入时选谁。
+     *
+     * @param agentRuntime 运行时装配入口
+     * @return 句柄缓存失效出口
+     */
+    @Bean("agentPlatformHandleCache")
+    @ConditionalOnMissingBean(AgentHandleCache.class)
+    @Primary
+    public AgentHandleCache agentPlatformHandleCache(AgentRuntime agentRuntime) {
+        return agentRuntime;
+    }
+}

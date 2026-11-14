@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.company.bj.agent</groupId>
+    <artifactId>agent-platform-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>agent-platform-config</artifactId>
+  <packaging>jar</packaging>
+  <name>agent-platform-config</name>
+  <description>脚手架配置契约：组织信息、坐标、制品仓库、平台地址、观测配置与默认能力集合</description>
+
+  <dependencies>
+    <!--
+      Jackson：配置契约以 JSON 承载（配置向导页面产出的 agent-platform-config.json）。
+      Jackson 只出现在**实现层**（ScaffoldConfigLoader），
+      公开契约 ScaffoldConfig 的方法签名只返回平台自身的 record 类型 ——
+      换序列化实现不影响调用方。
+      版本由父级 jackson-bom 统一管理。
+    -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <!--
+      agent-platform-spec：**仅测试期**依赖。
+      契约全表（能力标识 14 项）由 CapabilityConfigSchema 定义，
+      配置向导页面的默认能力集合必须落在全表内 —— 这条检查需要它。
+      主代码不依赖它：配置契约本身不含任何能力语义。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-spec</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <!--
+                  依赖分层：config 禁止直接依赖 io.agentscope.harness:*，
+                  但允许经 agent-platform-adapter 间接获得。
+                  searchTransitive=false 使规则只检查直接声明的依赖；
+                  父级 agent-platform/pom.xml 采用同样策略，避免误杀下游模块的传递依赖。
+                  combine.self="override" 用于替换父级规则，避免两条规则并存叠加执行。
+                -->
+                <bannedDependencies combine.self="override">
+                  <searchTransitive>false</searchTransitive>
+                  <excludes>
+                    <exclude>io.agentscope:agentscope-harness</exclude>
+                  </excludes>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

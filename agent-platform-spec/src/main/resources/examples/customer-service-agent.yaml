@@ -1,0 +1,206 @@
+﻿# AgentSpec 完整示例 —— 客户服务智能体
+#
+# 这份示例是**可执行的**：它会被 AgentSpecExampleDocumentTest 用真实的
+# 解析器与校验器跑一遍，示例里的每一个配置键都会与 CapabilityConfigSchema
+# 逐字比对。因此照抄本文件即可得到一份合法的智能体定义。
+#
+# 覆盖 §7.7 要求的全部段落：
+#   能力开关 · 工具策略 · MCP 声明 · 子智能体 · 会话策略
+#   （另含工作区模式与上下文压缩策略 —— 既有 Markdown 格式转换过来时也保留这两项）
+#
+# <b>为什么示例里不含 toolsearch</b>：这个能力标识已在契约全表内登记，
+# 但本变更尚未提供其能力实现 —— 声明它会在装配期得到
+# 「能力未注册」的可定位错误。示例只使用**已实现**的能力，
+# 以保证「照抄本文件即可得到一份能装配的智能体定义」这一承诺成立。
+#
+
+apiVersion: v1
+kind: Agent
+metadata:
+  name: customer-service
+  version: 1.0.0
+  description: 客户服务智能体 —— 解答产品问题、创建工单、必要时升级到人工
+  owner: platform-team
+model:
+  provider: openai
+  model: gpt-4.1
+  parameters:
+    temperature: 0.2
+    maxTokens: 4096
+  fallbackModel: gpt-4.1-mini
+  samplingParams:
+    topP: 0.9
+  maxIterations: 10
+  executionTimeout: 60000
+sysPrompt: 你是一名客户服务助手，负责解答产品问题、创建工单，并在超出权限时升级给人工。
+capabilities:
+  # ① 能力开关 —— 短期记忆：会话内对话缓冲
+  - id: memory.shortterm
+    config:
+      maxMessages: 20
+      maxTokens: 4096
+  # ② 能力开关 —— 工作记忆：跨会话的任务缓冲
+  - id: memory.working
+    config:
+      maxTasks: 50
+      maxItemsPerTask: 20
+      eviction: LRU
+  # ③ 能力开关 —— 长期记忆：跨会话的语义记忆
+  - id: memory.longterm
+    config:
+      topK: 5
+      halfLifeHours: 72
+      minWeight: 0.1
+      store: IN_MEMORY
+  # ④ 能力开关 —— 情节记忆：事件序列记忆
+  - id: memory.episodic
+    config:
+      topK: 3
+      halfLifeHours: 168
+      minWeight: 0.05
+      store: IN_MEMORY
+  # ⑤ 能力开关 —— 技能：启用既有的业务技能清单
+  #    （禁用清单优先于启用清单；待审批候选不晋升；扫描未通过不晋升）
+  - id: skills
+    config:
+      maxSkills: 32
+      enabledSkills:
+        - refund-policy
+        - escalation
+      disabledSkills:
+        - legacy-refund
+      requireApproval: false
+      scanEnabled: true
+      unusedThresholdDays: 90
+  # ⑥ 能力开关 —— 工具权限：默认策略 + 逐工具策略
+  #    逐工具策略的取值词汇与默认策略完全一致（ALLOW / DENY / REQUIRE_APPROVAL）
+  - id: permission
+    config:
+      defaultPolicy: REQUIRE_APPROVAL
+      perTool:
+        knowledge-search: ALLOW
+        ticket-create: REQUIRE_APPROVAL
+        refund-apply: DENY
+      knownTools:
+        - knowledge-search
+        - ticket-create
+        - refund-apply
+  # ⑦ 能力开关 —— 知识检索：通用文档检索
+  #    topK 决定「检索多少条」，injectLimit 决定「注入多少条」，是两件事。
+  - id: rag.generic
+    config:
+      topK: 5
+      injectLimit: 3
+      knowledgeIds:
+        - product-faq
+        - policy-handbook
+      provider: local-lexical
+  # ⑧ 能力开关 —— MCP 客户端：连接受管控的外部工具
+  #    servers 清单里的标识对应下方 integrations 里 type=mcp 的集成 id。
+  - id: mcp.client
+    config:
+      timeoutMillis: 20000
+      initializationTimeoutMillis: 5000
+      transport: SSE
+      namespace: crm
+      servers:
+        - crm-primary
+      disabledTools:
+        - dangerous-delete
+      defaultPolicy: REQUIRE_APPROVAL
+      perToolPolicy:
+        crm.ticket-read: ALLOW
+      rateLimit: 20
+      rateLimitWindowSeconds: 60
+      onServerFailure: CONTINUE
+  # ⑨ 能力开关 —— 沙箱：代码执行隔离
+  #    注意：策略里**不含任何后端标识** —— 容器化 / 编排集群由部署配置决定。
+  - id: sandbox
+    config:
+      timeoutSeconds: 60
+      idleTimeoutSeconds: 300
+      cpuLimit: 1.0
+      memoryLimitMb: 512
+      ephemeralStorageMb: 1024
+      isolation: CONTAINER
+      imageWhitelist:
+        - python:3.12
+      leaseWaitPolicy: WAIT
+      leaseWaitSeconds: 30
+      artifactTargets:
+        - /workspace/output
+  # ⑩ 能力开关 —— 链路追踪
+  #    「追踪启停开关」：0 关闭、非 0 开启（框架只支持无参构造器，无采样率语义）。
+  - id: tracing
+    config:
+      enabled: 1.0
+      exporter: OTLP
+  # ⑪ 能力开关 —— 多智能体编排
+  #    maxDepth 是**递归拆分深度上限**：当前只支持一层子智能体（父 → 子），
+  #    配 > 1 会在装配期被拒绝 —— 平台不提供「配了却不生效」的键。
+  #    maxAgents 是子智能体数量上限，超限同样在装配期被拒绝。
+  #    strategy 决定提示词中的派发说明：顺序 / 并行 / 层级。
+  - id: multiagent
+    config:
+      maxDepth: 1
+      maxAgents: 8
+      strategy: SEQUENTIAL
+tools:
+  # ⑪ 工具策略 —— 每个工具声明它的权限策略与差异化配置
+  - id: knowledge-search
+    permissionPolicy: ALLOW
+    config:
+      topK: 5
+  - id: ticket-create
+    permissionPolicy: REQUIRE_APPROVAL
+    config:
+      approvalTimeoutSeconds: 300
+  - id: refund-apply
+    permissionPolicy: DENY
+integrations:
+  # ⑫ 外部集成声明 —— MCP 服务器与 HTTP 端点
+  - id: crm-primary
+    type: mcp
+    endpoint: https://mcp.example.com/crm
+    enabled: true
+    config:
+      transport: SSE
+  - id: policy-doc
+    type: http
+    endpoint: https://docs.example.com/policy
+    enabled: false
+    config:
+      timeoutSeconds: 20
+subAgents:
+  # ⑬ 子智能体声明 —— 按「名称 + 版本」引用，不嵌入对象
+  #    tools 是**权限收紧**的表达：必须是下方 tools 段已知工具的子集，
+  #    声明了父级没有的工具会在装配期被拒绝。
+  - name: researcher
+    description: 负责深度检索与事实核查的子智能体
+    ref: researcher@1.2.0
+    capabilities:
+      - rag.generic
+      - memory.shortterm
+    tools:
+      - knowledge-search
+    exposeToUser: false
+  - name: ticket-handler
+    description: 负责工单创建的子智能体
+    ref: ticket-handler@0.9.1
+    capabilities:
+      - mcp.client
+    tools:
+      - ticket-create
+    exposeToUser: false
+    maxIters: 5
+sessionPolicy:
+  timeout: 300000
+  maxTurns: 20
+  historyWindow: 10
+  persistent: false
+workspace:
+  mode: shared
+  path: /workspace/customer-service
+compaction:
+  triggerMessages: 40
+  keepMessages: 10

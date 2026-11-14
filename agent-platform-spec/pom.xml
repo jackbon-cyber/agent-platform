@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.company.bj.agent</groupId>
+    <artifactId>agent-platform-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>agent-platform-spec</artifactId>
+  <packaging>jar</packaging>
+
+  <name>agent-platform-spec</name>
+  <description>智能体 AgentSpec 模型与校验器（零框架依赖）</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <!--
+      SnakeYAML：YAML 声明格式的解析实现。
+
+      <b>为什么放在 spec 模块</b>：YAML 解析是「声明格式」这一契约的一部分
+      （tasks.md 7.1 要求 YAML 解析与严格字段校验），它与 JSON 解析同属 spec 层。
+
+      <b>与「契约层与序列化库无关」的关系</b>：该约束约束的是
+      <b>公开签名</b>不得暴露序列化库类型 —— 库只出现在实现层。
+      AgentSpecParser 的公开签名只有 AgentSpec / SpecViolation，
+      SnakeYAML 的类一个都不出现（见 AgentSpecParserTest#parserApiMustNotExposeYamlLibraryTypes）。
+
+      版本：2.3（修复了 2.0 之前多个反序列化 DoS 漏洞；2.3 为当前稳定版）。
+    -->
+    <dependency>
+      <groupId>org.yaml</groupId>
+      <artifactId>snakeyaml</artifactId>
+      <version>${snakeyaml.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <!--
+                  spec 层零框架依赖：封杀全部 io.agentscope:*。
+                  combine.self="override" 用于替换父 pom 的 harness 封杀规则，
+                  否则两条规则会并存叠加执行。
+                -->
+                <bannedDependencies combine.self="override">
+                  <searchTransitive>true</searchTransitive>
+                  <excludes>
+                    <exclude>io.agentscope:*</exclude>
+                  </excludes>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

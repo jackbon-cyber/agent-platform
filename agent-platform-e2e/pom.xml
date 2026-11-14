@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.company.bj.agent</groupId>
+    <artifactId>agent-platform-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>agent-platform-e2e</artifactId>
+
+  <!--
+    packaging=jar —— 本模块不再是聚合模块（原先的 packaging=pom 是个空壳），
+    而是真正承载 §10 端到端集成验证的**可执行测试模块**。
+
+    为什么不是 pom：§10 的四条验收句都要求「真的跑起来」——
+    生成工程、真编译、真打包、真发布、真调用。
+    这些必须以**测试用例**的形式存在于常规 `mvn test` 里，
+    聚合模块（packaging=pom）不跑 surefire，测试写了也不会执行。
+  -->
+  <packaging>jar</packaging>
+  <name>agent-platform-e2e</name>
+  <description>端到端集成验证：Archetype 生成 → 打包 → 发布 → 调用，以及反目标守护</description>
+
+  <dependencies>
+    <!--
+      §10.1/§10.3/§10.4 需要**真的装配**智能体：
+      core 提供装配门面与能力注册表，spec 提供定义模型与解析器。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-spec</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-spi</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      §10.1 的「调用」环节要**真的装配**七类能力 ——
+      装配需要各能力的**后端实现**（真实检索后端、真实 MCP 客户端工厂）。
+      这些实现在 adapter 模块里：adapter 是平台与框架之间的桥，
+      core 的能力只依赖 spi 契约，落到具体技术栈的实现由 adapter 承担。
+      因此端到端验证需要 adapter —— 它是「像真实部署那样接线」的前提。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-adapter</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      §10.1 的「发布」环节要真调平台注册中心：
+      runtime 提供运行时装配入口与治理面契约实现。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-runtime</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      §10.1 的「发布」要**真起一个平台进程**并经 HTTP 登记：
+      server 提供真实的注册中心 REST 出口。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-server</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      §10.1/§10.2 要**真跑 Maven 子进程**（生成工程、打包、发布、引用），
+      因此测试里要直接使用插件侧的 mojo 与配置契约。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-maven-plugin</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-config</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      Archetype：§10.1 的「Archetype 生成工程」要真的用 archetype 模板生成，
+      因此测试需要 archetype 的元数据与模板资源在 classpath 上。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-archetype</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!--
+      spring-boot-starter-test（仅测试作用域）：§10.1 要**真起一个 Spring Boot 平台进程**
+      （RANDOM_PORT）并经真实 HTTP 完成发布登记 ——
+      与 8.8 的 AgentDeployAgainstRealPlatformTest 同一写法。
+      仅测试作用域：e2e 制品本身不含 Spring 运行时。
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.2.5</version>
+        <configuration>
+          <!--
+            §10 的端到端用例会**真的起 Maven 子进程**（生成工程、真编译、真打包、真发布），
+            单个用例可能跑几分钟。默认的 forkedProcessTimeoutInSeconds=0（无限）
+            在此尚可，但默认的 Surefire 超时在 CI 上会成为随机失败源，
+            因此显式给一个宽松但有限的超时，并关闭「测试类并行」。
+          -->
+          <forkedProcessTimeoutInSeconds>3600</forkedProcessTimeoutInSeconds>
+          <!--
+            **不并行**：同一工作区严禁并发跑 Maven ——
+            并发会导致 clean 互相删 target/classes，产生「包不存在/NoClassDefFound」的假失败。
+            这里显式关闭 Surefire 的并行，且本模块的用例之间有共享的本地仓库写入。
+          -->
+          <parallel>none</parallel>
+          <perCoreThreadCount>false</perCoreThreadCount>
+          <threadCount>1</threadCount>
+          <!--
+            Windows 上 manifest-only-jar 的 classpath 根路径不一致会让 surefire fork 偶发崩溃
+            （dumpstream 报 'other' has different root）。与被测对象无关，但会让构建结论失真。
+          -->
+          <useManifestOnlyJar>false</useManifestOnlyJar>
+          <systemPropertyVariables>
+            <jdk.net.URLClassPath.disableClassPathURLCheck>true</jdk.net.URLClassPath.disableClassPathURLCheck>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <!--
+                  依赖分层：e2e 禁止直接依赖 io.agentscope.harness:*，
+                  但允许经 agent-platform-adapter 间接获得。
+                  searchTransitive=false 使规则只检查直接声明的依赖；
+                  父级 agent-platform/pom.xml 采用同样策略，避免误杀下游模块的传递依赖。
+                  combine.self="override" 用于替换父级规则，避免两条规则并存叠加执行。
+                -->
+                <bannedDependencies combine.self="override">
+                  <searchTransitive>false</searchTransitive>
+                  <excludes>
+                    <exclude>io.agentscope:agentscope-harness</exclude>
+                  </excludes>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

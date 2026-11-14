@@ -188,6 +188,10 @@ class SandboxBackendParityTest {
         // 不是某个后端漏了防护。本测试把它显式写出来，
         // 避免日后有人把它当成 bug「顺手修掉」——
         // 那反而会让两个后端的语义再次无声分叉。
+        //
+        // <b>容器后端这一侧必须真正成立</b>：宿主侧文件访问在解析真实路径后
+        // 会再次校验边界，指向工作目录之外的链接必须被拒绝。
+        // 宿主不支持符号链接时<b>条件跳过</b>并写明原因 —— 绝不伪装通过。
         ContainerSandboxBackend container = containerBackend();
 
         java.nio.file.Path workspace = java.nio.file.Path.of(
@@ -197,15 +201,18 @@ class SandboxBackendParityTest {
         java.nio.file.Files.createDirectories(workspace);
         java.nio.file.Files.writeString(outside, "工作目录之外的内容");
         try {
-            java.nio.file.Files.createSymbolicLink(workspace.resolve("link.txt"), outside);
+            try {
+                java.nio.file.Files.createSymbolicLink(workspace.resolve("link.txt"), outside);
+            } catch (UnsupportedOperationException | java.nio.file.FileSystemException exception) {
+                // 宿主文件系统不支持符号链接（Windows 需特权）——
+                // 此时本条断言无法在当前环境验证，条件跳过而非伪装通过。
+                org.junit.jupiter.api.Assumptions.assumeTrue(false,
+                        "宿主文件系统不支持符号链接，无法验证越界拒绝: " + exception.getMessage());
+            }
 
             assertThatThrownBy(() -> container.readFile(KEY, "link.txt"))
                     .as("容器后端能解析符号链接的真实指向 —— 指向工作目录之外时必须拒绝")
                     .isInstanceOf(SandboxBackend.SandboxBackendException.class);
-        } catch (UnsupportedOperationException | java.nio.file.FileSystemException exception) {
-            // 宿主文件系统不支持符号链接（Windows 需特权）——
-            // 此时本条断言无法在当前环境验证，记录原因而非伪装通过。
-            assertThat(exception).isNotNull();
         } finally {
             try {
                 java.nio.file.Files.deleteIfExists(workspace.resolve("link.txt"));

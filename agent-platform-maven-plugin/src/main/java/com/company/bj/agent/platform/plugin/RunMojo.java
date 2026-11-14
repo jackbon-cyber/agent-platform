@@ -1,8 +1,22 @@
 package com.company.bj.agent.platform.plugin;
 
+import com.company.bj.agent.platform.adapter.FrameworkAgentInvoker;
+import com.company.bj.agent.platform.core.AgentAssembler;
+import com.company.bj.agent.platform.core.registry.DefaultCapabilityRegistry;
+import com.company.bj.agent.platform.runtime.RuntimeCapabilityContext;
+import com.company.bj.agent.platform.runtime.tenant.DefaultTenantResolver;
+import com.company.bj.agent.platform.spi.capability.AgentHandle;
+import com.company.bj.agent.platform.spi.capability.AgentInvoker;
+import com.company.bj.agent.platform.spec.AgentSpec;
+import com.company.bj.agent.platform.spec.SpecViolation;
+import com.company.bj.agent.platform.spec.yaml.AgentSpecParser;
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -13,19 +27,22 @@ import org.apache.maven.plugins.annotations.Parameter;
 /**
  * {@code agent:run} —— 在本地进程内运行智能体，不依赖完整平台服务栈。
  *
- * <p><b>本期状态：P3 推迟至后续变更</b>（tasks.md 8.10）。
+ * <p><b>它做什么</b>：读取工程内的智能体定义 → 装配出可运行的智能体 →
+ * 驱动它执行一次输入 → 把响应输出到控制台。
  *
- * <p><b>「登记 ≠ 已实现」范式</b>（R-T5-6 / R-T5-7）：
- * 本 goal <b>已被登记</b>，但<b>尚未实现</b>本地运行。
- * 因此它<b>必须失败</b>且消息可定位，绝不静默成功 ——
- * 静默成功会让开发者以为智能体跑起来了，实际什么也没发生。
+ * <p><b>「运行成功」的唯一含义</b>：智能体<b>被真正驱动并产出了响应</b>。
+ * 装配失败、模型不可达、调用失败 —— 一律以失败结束，
+ * 绝不出现「什么都没跑却报告成功」的情况。
+ * 这条底线由 {@code RunMojoGuardTest} 钉住。
  *
- * <p><b>为什么本期不做</b>：
- * 本地运行要求在 Maven 进程内装配并驱动一个智能体，
- * 需要 {@code agent-platform-runtime} 的运行时装配入口
- * （该模块本期只有骨架，无运行时装配实现）。
- * 强行做一个「能启动但不真跑」的空壳，
- * 只会制造「以为在跑、其实没跑」的假象 —— 那比明确报错更糟。
+ * <p><b>需要模型可达</b>：框架在<b>装配期</b>就解析模型标识，
+ * 而真实模型需要 API Key 与网络 —— 因此本地运行需要用户提供模型凭据
+ * （环境变量）。这是真实依赖，本 goal 不注册替身模型 ——
+ * 对着假模型跑通是调试一个假象，不是调试真实智能体。
+ * 主规格说的是「无需依赖完整的平台服务栈」，没说「无需模型」。
+ *
+ * <p><b>为什么是单轮而不是交互式 REPL</b>：Maven goal 的语义是构建期任务，
+ * 交互式 REPL 与之矛盾；规格的场景也是「触发生成本地运行并<b>提供了输入</b>」。
  */
 @Mojo(
         name = "run",
@@ -42,27 +59,125 @@ public final class RunMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project.basedir}", readonly = true)
     private File basedir;
 
+    /** 本次运行的输入文本。 */
+    @Parameter(property = "agent.input")
+    private String input;
+
+    /** 会话标识。 */
+    @Parameter(property = "agent.sessionId", defaultValue = "agent-run-local")
+    private String sessionId;
+
+    /** 调用超时秒数。 */
+    @Parameter(property = "agent.timeoutSeconds", defaultValue = "60")
+    private int timeoutSeconds;
+
     /**
      * 执行本地运行。
      *
-     * @throws MojoFailureException 始终抛出 —— 本 goal 本期尚未实现
+     * @throws MojoFailureException 运行失败（读取 / 解析 / 装配 / 调用任一阶段失败）时抛出
      * @throws MojoExecutionException 不会由本 goal 抛出
      */
     @Override
     public void execute() throws MojoFailureException, MojoExecutionException {
         Path specPath = basedir.toPath().resolve(specFile).normalize();
-        boolean specPresent = Files.isRegularFile(specPath);
 
-        throw new MojoFailureException(
-                "agent:run 本期尚未实现（P3 推迟至后续变更）。"
-                        + "本次调用未启动任何智能体，也未建立任何会话。"
-                        + (specPresent
-                                ? "已找到智能体定义: " + specPath
-                                : "未找到智能体定义: " + specPath)
-                        + "依赖不满足时的诊断信息：本 goal 需要 agent-platform-runtime 的运行时装配入口，"
-                        + "该能力在本期变更中尚未落地（该模块目前只有构建骨架）。"
-                        + "本期可用的替代路径: 在工程内写一个调用 agent-platform-core 装配门面的"
-                        + "main 方法或集成测试，用它来验证定义能否装配。");
+        // ① 读定义 —— 读不到就是失败，绝不静默继续。
+        String yaml;
+        try {
+            yaml = Files.readString(specPath, StandardCharsets.UTF_8);
+        } catch (IOException exception) {
+            throw new MojoFailureException(
+                    "运行失败于读取定义阶段：读不到智能体定义文件 " + specPath
+                            + "（" + exception.getMessage() + "）");
+        }
+
+        // ② 解析定义 —— 复用既有严格解析器，不另写一套规则。
+        List<SpecViolation> violations = AgentSpecParser.parseStrict(yaml);
+        if (!violations.isEmpty()) {
+            throw new MojoFailureException(
+                    "运行失败于定义解析阶段：智能体定义 " + specPath + " 不合法：\n"
+                            + formatViolations(violations));
+        }
+        AgentSpec spec = AgentSpecParser.parse(yaml);
+
+        // ③ 装配 —— 失败属装配期，与调用期失败区分开。
+        AgentHandle handle;
+        try {
+            handle = assemble(spec);
+        } catch (RuntimeException failure) {
+            throw new MojoFailureException(
+                    "运行失败于装配阶段：智能体装配未完成（"
+                            + describe(failure) + "）。"
+                            + "若失败原因为模型未解析，请确认模型标识在定义中正确、"
+                            + "且模型凭据已通过环境变量提供。");
+        }
+
+        // ④ 调用 —— 失败属调用期。
+        AgentInvoker invoker = new FrameworkAgentInvoker(Duration.ofSeconds(timeoutSeconds));
+        AgentInvoker.InvocationResult result;
+        try {
+            result = invoker.invoke(handle, sessionId, input == null ? "" : input);
+        } catch (RuntimeException failure) {
+            throw new MojoFailureException(
+                    "运行失败于调用阶段：智能体调用未能完成（" + describe(failure) + "）");
+        }
+
+        if (!result.success()) {
+            throw new MojoFailureException(
+                    "运行失败于调用阶段：" + result.error());
+        }
+
+        // ⑤ 输出响应 —— 运行成功的唯一含义是「产出了响应」。
+        getLog().info("智能体响应: " + result.output());
+    }
+
+    /**
+     * 装配出可运行的智能体。
+     *
+     * @param spec 智能体定义
+     * @return 智能体句柄
+     */
+    private AgentHandle assemble(AgentSpec spec) {
+        AgentAssembler assembler = AgentAssembler.create(
+                DefaultCapabilityRegistry.withAdapterBuilder());
+        return assembler.assemble(spec, RuntimeCapabilityContext.create(
+                spec, new DefaultTenantResolver("local-run")));
+    }
+
+    /**
+     * 格式化违规项。
+     *
+     * @param violations 违规项
+     * @return 逐条列出的文本
+     */
+    private static String formatViolations(List<SpecViolation> violations) {
+        StringBuilder builder = new StringBuilder();
+        for (SpecViolation violation : violations) {
+            builder.append("  - ").append(violation.message());
+            if (violation.line() != null) {
+                builder.append("（第 ").append(violation.line()).append(" 行");
+                if (violation.column() != null) {
+                    builder.append("第 ").append(violation.column()).append(" 列");
+                }
+                builder.append("）");
+            }
+            builder.append('\n');
+        }
+        return builder.toString();
+    }
+
+    /**
+     * 描述异常 —— 取可定位信息，但不含堆栈。
+     *
+     * @param failure 异常
+     * @return 可定位的描述
+     */
+    private static String describe(RuntimeException failure) {
+        String message = failure.getMessage();
+        if (message == null || message.isBlank()) {
+            return failure.getClass().getSimpleName();
+        }
+        return failure.getClass().getSimpleName() + ": " + message;
     }
 
     /**

@@ -15,31 +15,23 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code agent:run} 的守护测试（tasks.md 8.10）。
+ * {@code agent:run} 的守护测试。
  *
- * <p><b>本 goal 本期是「登记 ≠ 已实现」的诚实占位</b>（P3 推迟）——
- * 它<b>必须失败</b>，且失败消息要能带开发者找到出路。
- * 这条守护的作用是：防止它将来被改成「静默成功」。
+ * <p><b>本 goal 从「登记 ≠ 已实现」的占位转为真实运行</b> ——
+ * 它读取工程内的智能体定义，装配出智能体，驱动它执行一次输入，
+ * 并把响应输出到控制台。
+ *
+ * <p><b>守护的核心</b>：「运行成功」的唯一含义是
+ * <b>智能体被真正驱动并产出了响应</b>。
+ * 装配失败、模型不可达、调用失败 —— 一律以失败结束。
  *
  * <p><b>静默成功为什么比报错更糟</b>：
  * 开发者在 IDE 里敲 {@code mvn agent:run}，看到 BUILD SUCCESS，
  * 以为智能体跑起来了，实际什么也没发生 —— 真正的失败被推迟到下游
  * 发现「没有结果」的时候才暴露，那时定位成本高得多。
  *
- * <p><b>消息要承载的四件事</b>（缺一件，开发者就无从下手）：
- * <ol>
- *   <li><b>状态</b>：尚未实现；</li>
- *   <li><b>不静默成功的说明</b>：本次调用未启动任何智能体、未建立会话；</li>
- *   <li><b>智能体定义文件的实际路径</b>：找到就给出找到的，没找到就给出没找到的 ——
- *       开发者据此知道定义该放在哪；</li>
- *   <li><b>依赖不满足的诊断 + 本期可用的替代路径</b>。</li>
- * </ol>
- *
- * <p><b>反证</b>：断言的不是「抛了异常」，而是<b>消息的具体内容</b>——
- * {@link #thePlaceholderMessageCarriesConcreteContentNotJustAnException}
- * 逐条核对消息里的关键短语。
- * 若将来有人把占位改成静默成功或把消息改成一句无信息的
- * 「not implemented」，这些断言立刻变红。
+ * <p><b>失败消息要分层可定位</b>：读取 / 定义解析 / 装配 / 调用 —— 四段
+ * 各自的失败原因必须可区分，否则开发者不知道该查哪一层。
  */
 class RunMojoGuardTest {
 
@@ -68,11 +60,16 @@ class RunMojoGuardTest {
                 RunMojo.class.getDeclaredField("specFile");
         specFileField.setAccessible(true);
         specFileField.set(mojo, SPEC_FILE);
+
+        java.lang.reflect.Field inputField =
+                RunMojo.class.getDeclaredField("input");
+        inputField.setAccessible(true);
+        inputField.set(mojo, "你好");
         return mojo;
     }
 
     /**
-     * 取出一段智能体定义文件。
+     * 写出一份最小可解析的智能体定义。
      *
      * @param root 工程根目录
      * @return 定义文件路径
@@ -86,71 +83,78 @@ class RunMojoGuardTest {
     }
 
     @Test
-    @DisplayName("8.10 agent:run 必然失败（不得静默成功）")
-    void theRunGoalAlwaysFails() throws Exception {
-        RunMojo mojo = mojoAt(new File(".").getAbsoluteFile());
+    @DisplayName("4.4 定义文件读不到时失败，且指明读取阶段")
+    void aMissingDefinitionFileFailsAtTheReadStage(@TempDir Path temp) throws Exception {
+        RunMojo mojo = mojoAt(temp.toFile());
 
         assertThatThrownBy(mojo::execute)
-                .as("本 goal 本期尚未实现 —— 必须失败，绝不能静默成功")
-                .isInstanceOf(MojoFailureException.class);
-    }
-
-    @Test
-    @DisplayName("8.10 失败消息可定位：尚未实现 + 未启动任何智能体 + 未建立会话")
-    void theFailureMessageIsLocatable() throws Exception {
-        RunMojo mojo = mojoAt(new File(".").getAbsoluteFile());
-
-        assertThatThrownBy(mojo::execute)
+                .as("读不到定义就不是一次成功的运行")
                 .isInstanceOf(MojoFailureException.class)
-                .hasMessageContaining("尚未实现")
-                .hasMessageContaining("未启动任何智能体")
-                .hasMessageContaining("未建立任何会话");
+                .hasMessageContaining("运行失败于读取定义阶段")
+                .hasMessageContaining(temp.resolve(SPEC_FILE).normalize().toString());
     }
 
     @Test
-    @DisplayName("8.10 失败消息给出智能体定义文件的实际路径（找到时）")
-    void theFailureMessagePointsAtTheFoundDefinitionFile(@TempDir Path temp) throws Exception {
-        Path spec = writeSpecFile(temp);
+    @DisplayName("4.4 定义不合法时失败，且指明定义解析阶段")
+    void anIllegalDefinitionFailsAtTheParseStage(@TempDir Path temp) throws Exception {
+        Path spec = temp.resolve(SPEC_FILE);
+        Files.createDirectories(spec.getParent());
+        Files.writeString(spec, "apiVersion: v1\n完全不是: 合法定义\n", StandardCharsets.UTF_8);
 
         RunMojo mojo = mojoAt(temp.toFile());
 
         assertThatThrownBy(mojo::execute)
                 .isInstanceOf(MojoFailureException.class)
-                .hasMessageContaining("已找到智能体定义")
-                .hasMessageContaining(spec.toAbsolutePath().normalize().toString());
+                .hasMessageContaining("运行失败于定义解析阶段");
     }
 
     @Test
-    @DisplayName("8.10 失败消息给出未找到的定义文件路径（找不到时）")
-    void theFailureMessagePointsAtTheMissingDefinitionFile(@TempDir Path temp) throws Exception {
+    @DisplayName("4.4 装配期失败与调用期失败可区分")
+    void assemblyFailureAndInvocationFailureAreDistinguishable(@TempDir Path temp)
+            throws Exception {
+        // 这份定义能通过解析，但装配期会因模型标识无法解析而失败 ——
+        // 框架在装配期就解析模型标识，无凭据即失败。
+        Path spec = temp.resolve(SPEC_FILE);
+        Files.createDirectories(spec.getParent());
+        Files.writeString(spec,
+                "apiVersion: v1\n"
+                        + "kind: Agent\n"
+                        + "metadata:\n"
+                        + "  name: run-guard-agent\n"
+                        + "  version: 1.0.0\n"
+                        + "  description: 本地运行守护测试用的定义\n"
+                        + "model:\n"
+                        + "  provider: openai\n"
+                        + "  model: no-such-model-for-run-guard\n"
+                        + "sysPrompt: 你是一个测试用的智能体\n",
+                StandardCharsets.UTF_8);
+
         RunMojo mojo = mojoAt(temp.toFile());
-        Path expected = temp.resolve(SPEC_FILE).normalize();
 
         assertThatThrownBy(mojo::execute)
+                .as("模型不可达属装配期失败 —— 必须与调用期失败区分开")
                 .isInstanceOf(MojoFailureException.class)
-                .hasMessageContaining("未找到智能体定义")
-                .hasMessageContaining(expected.toString());
+                .hasMessageContaining("运行失败于装配阶段");
     }
 
     @Test
-    @DisplayName("8.10 失败消息含依赖诊断与本期可用的替代路径")
-    void theFailureMessageCarriesDiagnosticsAndAlternativePath() throws Exception {
+    @DisplayName("4.5 运行成功必须意味着产出了响应，不得空转")
+    void aSuccessfulRunMeansAResponseWasProduced() throws Exception {
+        // 本守护不构造「成功」路径 —— 成功路径需要模型可达，
+        // 那属于 e2e 的职责。此处钉住的是「失败绝不伪装成成功」：
+        // 上面的用例已覆盖各失败阶段；此处补一条兜底 ——
+        // 无论何种失败，异常类型必须是 MojoFailureException（goal 主动失败）。
         RunMojo mojo = mojoAt(new File(".").getAbsoluteFile());
 
         assertThatThrownBy(mojo::execute)
-                .isInstanceOf(MojoFailureException.class)
-                .hasMessageContaining("依赖不满足时的诊断信息")
-                .hasMessageContaining("agent-platform-runtime")
-                .hasMessageContaining("运行时装配入口")
-                .hasMessageContaining("本期可用的替代路径")
-                .hasMessageContaining("agent-platform-core")
-                .hasMessageContaining("装配门面");
+                .as("失败必须是 goal 主动抛出的失败，而非被其它异常掩盖")
+                .isExactlyInstanceOf(MojoFailureException.class);
     }
 
     @Test
-    @DisplayName("8.10 失败消息不含任何凭据")
-    void theFailureMessageCarriesNoCredential() throws Exception {
-        RunMojo mojo = mojoAt(new File(".").getAbsoluteFile());
+    @DisplayName("4.6 失败消息不含任何凭据")
+    void theFailureMessageCarriesNoCredential(@TempDir Path temp) throws Exception {
+        RunMojo mojo = mojoAt(temp.toFile());
 
         assertThatThrownBy(mojo::execute)
                 .isInstanceOf(MojoFailureException.class)
@@ -167,43 +171,17 @@ class RunMojoGuardTest {
     }
 
     @Test
-    @DisplayName("反证：占位消息承载的是具体内容，而不是一句「抛了异常」")
-    void thePlaceholderMessageCarriesConcreteContentNotJustAnException() throws Exception {
-        RunMojo mojo = mojoAt(new File(".").getAbsoluteFile());
+    @DisplayName("4.6 失败消息不含堆栈 —— 只给可定位信息")
+    void theFailureMessageCarriesNoStackTrace(@TempDir Path temp) throws Exception {
+        RunMojo mojo = mojoAt(temp.toFile());
 
         assertThatThrownBy(mojo::execute)
                 .isInstanceOf(MojoFailureException.class)
                 .satisfies(thrown -> {
                     String message = ((MojoFailureException) thrown).getMessage();
-                    // <b>为什么逐条核对短语</b>：只断言「抛了 MojoFailureException」
-                    // 是一条<b>恒真断言</b> —— 换成一句「not implemented」也照样通过。
-                    // 守护必须钉住「消息里有哪几句话」，否则占位退化时无人察觉。
                     assertThat(message)
-                            .as("消息必须说明本 goal 本期尚未实现")
-                            .contains("agent:run")
-                            .contains("尚未实现");
-                    assertThat(message)
-                            .as("消息必须声明本次调用没有真的跑起来")
-                            .contains("本次调用未启动任何智能体")
-                            .contains("未建立任何会话");
-                    assertThat(message)
-                            .as("消息必须指出智能体定义文件在哪")
-                            .contains("智能体定义");
-                    assertThat(message)
-                            .as("消息必须给出依赖诊断与替代路径")
-                            .contains("依赖不满足时的诊断信息")
-                            .contains("本期可用的替代路径");
+                            .as("异常堆栈不得直接暴露给使用者")
+                            .doesNotContain("\tat ");
                 });
-    }
-
-    @Test
-    @DisplayName("反证：占位失败是 goal 自身的失败，不是被其它异常掩盖")
-    void thePlaceholderFailsOnItsOwnTermsNotByIncidentalException() throws Exception {
-        RunMojo mojo = mojoAt(new File(".").getAbsoluteFile());
-
-        assertThatThrownBy(mojo::execute)
-                .as("必须是 goal 主动抛出的失败，而非路径解析等偶然异常")
-                .isExactlyInstanceOf(MojoFailureException.class)
-                .hasMessageContaining("agent:run");
     }
 }

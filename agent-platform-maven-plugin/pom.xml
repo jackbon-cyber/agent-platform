@@ -88,6 +88,42 @@
       <version>${project.version}</version>
     </dependency>
     <!--
+      agent-platform-adapter：agent:run 需要真正装配并驱动智能体。
+      框架栈（agentscope-harness 等）**经 adapter 间接获得** ——
+      这是父 pom 既定的分层语义「禁止直接依赖 harness，但允许经 adapter 间接获得」。
+
+      **为什么不直接把 harness 写进来**：直接依赖会被既有 bannedDependencies
+      规则封杀；更重要的是，插件与用户工程（archetype 生成的工程依赖 starter
+      → runtime → core → adapter）共享同一套 harness 版本，
+      避免类型身份分裂（同一份 harness 被两个类加载器加载）。
+
+      **为什么其余 goal 不受影响**：Maven 插件的类加载是惰性的 ——
+      agent:validate / package / deploy 不会加载这些类，运行期无副作用。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-adapter</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      agent-platform-core：装配门面 —— 按定义装配出可运行的智能体。
+      core 依赖 adapter，故框架类型经 core → adapter 间接获得。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      agent-platform-runtime：运行时装配上下文（装配上下文的构造入口）。
+      runtime 依赖 core，框架类型经 core → adapter 间接获得。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-runtime</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
       Jackson：描述清单（manifest.json）以 JSON 落盘。
     -->
     <dependency>

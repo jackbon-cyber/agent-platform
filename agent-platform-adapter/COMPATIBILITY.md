@@ -423,7 +423,49 @@ agent-platform-runtime / server / starter  ← 依赖 core，不接触框架
    这三个访问器**不是**框架句柄的泄露通道：下游拿到的仍只是字符串，
    无法借此调用任何框架方法。
 
-### 4.3 框架 API 演进风险
+### 4.3 调用实现对框架 API 的依赖（实测）
+
+平台在 adapter 内实现真实调用（`FrameworkAgentInvoker`），依赖三处框架 API：
+
+| 框架 API | 用途 | 为什么必须是它 |
+|---|---|---|
+| `ReActAgent#call(String, RuntimeContext)` | 驱动智能体执行 | **`CallableAgent` 接口上的所有 `call` 重载都没有 `RuntimeContext`**，只有 `ReActAgent` 自己有。`RuntimeContext` 承载 `sessionId` 与 `AgentState` —— 它是「会话间状态不串」的落点。改用不带上下文的重载，框架会落到默认状态，不同会话的短时记忆将互相可见 |
+| `HarnessAgent#getAgentState()` | 取默认会话状态 | 会话标识缺失时回退到它 |
+| `ReActAgent#getAgentState(String, String)` | 取指定会话状态 | 按 `(userId, sessionId)` 槽位隔离状态 |
+| `Msg#getTextContent()` | 提取响应文本 | 空文本视为失败（「成功但无输出」是最容易伪装成正常的坏结果） |
+
+**框架智能体的反查走包级可见字段**：`FrameworkAgentHandle` 的框架智能体以
+**包级可见字段**承载，同包的调用实现直接读该字段。
+**不走方法** —— 既有守护 `AgentStateAccessorTest` 扫描句柄的 `getDeclaredMethods()`
+（含包级可见方法），要求其返回类型与参数类型均不得出现框架类型；
+字段访问不在其扫描范围内，**守护不被削弱**。
+
+### 4.4 Maven 插件的依赖边界（实测结论）
+
+`agent-platform-maven-plugin` 因 `agent:run` 需要真正装配并驱动智能体，
+新增对 `agent-platform-adapter` 与 `agent-platform-core` / `agent-platform-runtime` 的依赖。
+框架栈**经 adapter 间接获得** —— 这是父 POM 既定的分层语义
+「禁止直接依赖 harness，但允许经 adapter 间接获得」。
+
+**实测结论（2026-11-14，`mvn -o validate -pl agent-platform-maven-plugin`）**：
+
+| 场景 | 结果 |
+|---|---|
+| 仅有 `agent-platform-adapter` / `core` / `runtime` 依赖 | `BannedDependencies passed` —— **不误杀**。规则为 `searchTransitive=false`，只检查**直接声明**的依赖；这三个都不是 `io.agentscope:agentscope-harness` |
+| 临时加一条直接依赖 `io.agentscope:agentscope-harness` | `BUILD FAILURE`：`io.agentscope:agentscope-harness:jar:2.0.4 <--- banned via the exclude/include list` —— **确实拦截** |
+
+**为什么必须与用户工程共享同一套框架版本**：archetype 生成的工程依赖
+`agent-platform-starter`（→ runtime → core → adapter），因此**本就持有 harness**。
+若插件用隔离类加载器加载，会产生**类型身份分裂** ——
+同一份 harness 被两个类加载器加载，跨边界强转必然失败。
+另有一条更硬的理由：`ModelRegistry` 是框架的**全局静态注册表**，跨类加载器不可见，
+而框架在**装配期**就要解析模型标识 —— 隔离加载在这个框架上不是「更严格的边界」，是**跑不通**。
+
+**代价（如实记录）**：插件制品变大（框架栈进入插件类路径）。
+但 Maven 插件的类加载是**惰性**的 —— `agent:validate` / `package` / `deploy`
+不会加载这些类，运行期无副作用。
+
+### 4.5 框架 API 演进风险
 
 harness API 迭代极快（`HarnessAgent` 承载了框架侧智能体实现的绝大部分公开形态），
 且 2.0.4 中已有一个能力域被**整体**弃用（hook 体系 → 中间件）、一个能力域被**整体移除**

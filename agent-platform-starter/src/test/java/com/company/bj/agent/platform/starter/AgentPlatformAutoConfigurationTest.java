@@ -3,10 +3,11 @@ package com.company.bj.agent.platform.starter;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.company.bj.agent.platform.core.AgentAssembler;
-import com.company.bj.agent.platform.runtime.AgentInvoker;
 import com.company.bj.agent.platform.runtime.AgentRuntime;
 import com.company.bj.agent.platform.runtime.session.SessionManager;
 import com.company.bj.agent.platform.runtime.tenant.TenantFilter;
+import com.company.bj.agent.platform.spi.capability.AgentHandle;
+import com.company.bj.agent.platform.spi.capability.AgentInvoker;
 import com.company.bj.agent.platform.spi.governance.AgentSession;
 import com.company.bj.agent.platform.spi.governance.GovernanceAuditRecorder;
 import com.company.bj.agent.platform.spi.governance.SessionState;
@@ -191,17 +192,58 @@ class AgentPlatformAutoConfigurationTest {
     }
 
     @Test
-    @DisplayName("9.11 未绑定调用实现时明确失败，而不是静默成功")
-    void anUnboundInvokerFailsLoudlyInsteadOfSilentlySucceeding() {
+    @DisplayName("9.11 默认调用实现是真实实现，而不是必然失败的占位")
+    void theDefaultInvokerIsARealImplementation() {
         runner.run(context -> {
             AgentInvoker invoker = context.getBean(AgentInvoker.class);
-            AgentInvoker.InvocationResult result = invoker.invoke("session-1", "hello");
+
+            assertThat(invoker)
+                    .as("默认实现必须是能用的那个 —— 平台装配出的智能体必须真的能被驱动")
+                    .isNotInstanceOf(
+                            com.company.bj.agent.platform.runtime.UnboundAgentInvoker.class);
+        });
+    }
+
+    @Test
+    @DisplayName("9.11 未指定智能体时明确失败，而不是静默成功")
+    void invokingWithoutAnAgentFailsLoudlyInsteadOfSilentlySucceeding() {
+        runner.run(context -> {
+            AgentInvoker invoker = context.getBean(AgentInvoker.class);
+            AgentInvoker.InvocationResult result = invoker.invoke(null, "session-1", "hello");
 
             assertThat(result.success())
-                    .as("尚未实现的调用必须可定位，不能静默成功")
+                    .as("未指定智能体的调用必须可定位地失败，不能静默成功")
                     .isFalse();
             assertThat(result.error())
-                    .contains("AgentInvoker");
+                    .contains("未指定");
+        });
+    }
+
+    @Test
+    @DisplayName("9.11 空输入时明确失败，而不是静默成功")
+    void invokingWithBlankInputFailsLoudlyInsteadOfSilentlySucceeding() {
+        runner.run(context -> {
+            AgentInvoker invoker = context.getBean(AgentInvoker.class);
+            AgentHandle handle = new AgentHandle() {
+                @Override
+                public boolean available() {
+                    return true;
+                }
+
+                @Override
+                public String name() {
+                    return "no-op";
+                }
+
+                @Override
+                public String description() {
+                    return "";
+                }
+            };
+            AgentInvoker.InvocationResult result = invoker.invoke(handle, "session-1", "  ");
+
+            assertThat(result.success()).isFalse();
+            assertThat(result.error()).contains("输入不能为空");
         });
     }
 

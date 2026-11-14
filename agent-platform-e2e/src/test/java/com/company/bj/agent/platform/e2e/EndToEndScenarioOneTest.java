@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.company.bj.agent.platform.core.AgentAssembler;
 import com.company.bj.agent.platform.core.registry.DefaultCapabilityRegistry;
-import com.company.bj.agent.platform.runtime.AgentInvoker;
 import com.company.bj.agent.platform.runtime.AgentRuntime;
+import com.company.bj.agent.platform.spi.capability.AgentInvoker;
 import com.company.bj.agent.platform.runtime.store.InMemoryAgentVersionStore;
 import com.company.bj.agent.platform.runtime.tenant.DefaultTenantResolver;
 import com.company.bj.agent.platform.runtime.tenant.TenantFilter;

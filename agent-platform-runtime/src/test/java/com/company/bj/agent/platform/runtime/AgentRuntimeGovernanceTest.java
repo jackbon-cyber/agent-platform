@@ -8,6 +8,7 @@ import com.company.bj.agent.platform.core.registry.DefaultCapabilityRegistry;
 import com.company.bj.agent.platform.runtime.store.InMemoryAgentVersionStore;
 import com.company.bj.agent.platform.runtime.store.InMemoryCurrentVersionPointer;
 import com.company.bj.agent.platform.runtime.tenant.TenantFilter;
+import com.company.bj.agent.platform.spi.capability.AgentInvoker;
 import com.company.bj.agent.platform.spi.governance.AgentVersion;
 import com.company.bj.agent.platform.spi.governance.AuditAction;
 import com.company.bj.agent.platform.spi.governance.AuditResult;
@@ -80,8 +81,7 @@ class AgentRuntimeGovernanceTest {
     @Test
     @DisplayName("9.9 成功的运行产出 RUN_SUCCEEDED 审计")
     void aSuccessfulRunIsAuditedAsRunSucceeded() {
-        AgentRuntime runtime = runtimeWith((sessionId, input) ->
-                AgentInvoker.InvocationResult.success("输出"));
+        AgentRuntime runtime = runtimeWith(AgentInvoker.ignoringAgent((sessionId, input) -> AgentInvoker.InvocationResult.success("输出")));
 
         runtime.invoke("governed-agent", "1.0.0", "session-1", "你好");
 
@@ -95,8 +95,7 @@ class AgentRuntimeGovernanceTest {
     @Test
     @DisplayName("9.9 失败的运行产出 RUN_FAILED 审计")
     void aFailedRunIsAuditedAsRunFailed() {
-        AgentRuntime runtime = runtimeWith((sessionId, input) ->
-                AgentInvoker.InvocationResult.failure("模型不可用"));
+        AgentRuntime runtime = runtimeWith(AgentInvoker.ignoringAgent((sessionId, input) -> AgentInvoker.InvocationResult.failure("模型不可用")));
 
         runtime.invoke("governed-agent", "1.0.0", "session-1", "你好");
 
@@ -110,9 +109,7 @@ class AgentRuntimeGovernanceTest {
     @Test
     @DisplayName("9.9 抛异常的运行也产出 RUN_FAILED 审计")
     void aThrowingRunIsAuditedAsRunFailed() {
-        AgentRuntime runtime = runtimeWith((sessionId, input) -> {
-            throw new IllegalStateException("装配期故障");
-        });
+        AgentRuntime runtime = runtimeWith(AgentInvoker.ignoringAgent((sessionId, input) -> { throw new IllegalStateException("装配期故障"); }));
 
         assertThatThrownBy(() -> runtime.invoke("governed-agent", "1.0.0", "session-1", "你好"))
                 .isInstanceOf(IllegalStateException.class);
@@ -131,8 +128,7 @@ class AgentRuntimeGovernanceTest {
                 "tenant-a", "governed-agent", "2.0.0", MINIMAL_SPEC, "owner", Instant.now(), false));
         pointer.set("governed-agent", "2.0.0");
 
-        AgentRuntime runtime = runtimeWith((sessionId, input) ->
-                AgentInvoker.InvocationResult.success("输出"));
+        AgentRuntime runtime = runtimeWith(AgentInvoker.ignoringAgent((sessionId, input) -> AgentInvoker.InvocationResult.success("输出")));
 
         // 不指定版本 → 走指针。
         runtime.invoke("governed-agent", null, "session-1", "你好");
@@ -150,8 +146,7 @@ class AgentRuntimeGovernanceTest {
                 "tenant-a", "governed-agent", "2.0.0", MINIMAL_SPEC, "owner", Instant.now(), false));
         pointer.set("governed-agent", "1.0.0");
 
-        AgentRuntime runtime = runtimeWith((sessionId, input) ->
-                AgentInvoker.InvocationResult.success("输出"));
+        AgentRuntime runtime = runtimeWith(AgentInvoker.ignoringAgent((sessionId, input) -> AgentInvoker.InvocationResult.success("输出")));
         runtime.invoke("governed-agent", null, "session-1", "你好");
 
         assertThat(auditRecorder.events.get(0).target())

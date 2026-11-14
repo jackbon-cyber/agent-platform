@@ -2,6 +2,7 @@ package com.company.bj.agent.platform.runtime;
 
 import com.company.bj.agent.platform.core.AgentAssembler;
 import com.company.bj.agent.platform.spi.capability.AgentHandle;
+import com.company.bj.agent.platform.spi.capability.AgentInvoker;
 import com.company.bj.agent.platform.spi.governance.AgentHandleCache;
 import com.company.bj.agent.platform.spi.governance.AgentVersion;
 import com.company.bj.agent.platform.spi.governance.AuditAction;

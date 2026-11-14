@@ -2,7 +2,7 @@ package com.company.bj.agent.platform.starter;
 
 import com.company.bj.agent.platform.core.AgentAssembler;
 import com.company.bj.agent.platform.core.registry.DefaultCapabilityRegistry;
-import com.company.bj.agent.platform.runtime.AgentInvoker;
+import com.company.bj.agent.platform.spi.capability.AgentInvoker;
 import com.company.bj.agent.platform.runtime.AgentRuntime;
 import com.company.bj.agent.platform.runtime.session.SessionEventStream;
 import com.company.bj.agent.platform.runtime.session.SessionManager;
@@ -228,16 +228,21 @@ public class AgentPlatformAutoConfiguration {
     }
 
     /**
-     * 调用端口的默认实现 —— <b>明确失败</b>。
+     * 调用端口的默认实现 —— <b>真实驱动框架智能体执行</b>。
      *
-     * <p>业务方需要真实调用时定义自己的 {@link AgentInvoker} Bean 即可覆盖它。
+     * <p><b>为什么不再是「明确失败」的占位</b>：先前的默认实现
+     * {@code UnboundAgentInvoker} 必然失败 —— 平台装配出的智能体从未真正执行过。
+     * 默认实现应当是「能用的那个」。
+     *
+     * <p><b>业务方需要自定义时仍可覆盖</b>：{@code @ConditionalOnMissingBean}
+     * 让业务方定义的 {@link AgentInvoker} Bean 优先，本实现只在业务方未定义时生效。
      *
      * @return 调用端口
      */
     @Bean
     @ConditionalOnMissingBean
     public AgentInvoker agentInvoker() {
-        return new com.company.bj.agent.platform.runtime.UnboundAgentInvoker();
+        return new com.company.bj.agent.platform.adapter.FrameworkAgentInvoker();
     }
 
     /**

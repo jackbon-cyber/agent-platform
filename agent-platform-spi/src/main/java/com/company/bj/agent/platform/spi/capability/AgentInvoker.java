@@ -1,5 +1,7 @@
 package com.company.bj.agent.platform.spi.capability;
 
+import java.util.function.BiFunction;
+
 /**
  * 智能体调用端口 —— 平台侧驱动「已装配好的智能体」的<b>框架无关契约</b>。
  *
@@ -28,6 +30,24 @@ public interface AgentInvoker {
      * @return 调用结果
      */
     InvocationResult invoke(AgentHandle agent, String sessionId, String input);
+
+    /**
+     * 构造一个「按会话与输入响应」的调用实现 —— 供不需要句柄的场景使用。
+     *
+     * <p><b>为什么提供它</b>：端口有三个入参，无法写成 lambda。
+     * 但业务方与测试中大量场景只关心「会话 + 输入 → 结果」，
+     * 让他们各写一个匿名类既啰嗦又淹没真实意图。
+     * 本工厂把这类实现收敛到一行 lambda。
+     *
+     * <p><b>它不适用于真实调用</b>：真实实现必须经句柄定位智能体，
+     * 用本工厂的实现<b>拿不到</b>智能体 —— 那类实现只适合回声式替身。
+     *
+     * @param handler 响应函数
+     * @return 调用实现
+     */
+    static AgentInvoker ignoringAgent(BiFunction<String, String, InvocationResult> handler) {
+        return (agent, sessionId, input) -> handler.apply(sessionId, input);
+    }
 
     /**
      * 调用结果 —— 平台侧类型，不含任何框架制品。

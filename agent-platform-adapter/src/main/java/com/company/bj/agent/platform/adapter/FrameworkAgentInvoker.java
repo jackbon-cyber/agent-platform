@@ -105,14 +105,15 @@ public final class FrameworkAgentInvoker implements AgentInvoker {
     /**
      * 解析句柄对应的框架智能体。
      *
-     * <p>反查通道只在 adapter 包内可用 —— 框架类型不越过边界。
+     * <p>反查走 {@link FrameworkAgentHandle} 的<b>包级可见字段</b> ——
+     * 框架类型不越过边界，且句柄的方法签名保持无框架类型。
      *
      * @param agent 平台侧句柄
      * @return 框架智能体；无法解析时为 {@code null}
      */
     private HarnessAgent resolveFrameworkAgent(AgentHandle agent) {
         if (agent instanceof FrameworkAgentHandle frameworkHandle) {
-            return frameworkHandle.frameworkAgent();
+            return frameworkHandle.agent;
         }
         return null;
     }

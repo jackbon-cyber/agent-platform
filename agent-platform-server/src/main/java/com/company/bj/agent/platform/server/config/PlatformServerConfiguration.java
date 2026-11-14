@@ -2,7 +2,7 @@ package com.company.bj.agent.platform.server.config;
 
 import com.company.bj.agent.platform.core.AgentAssembler;
 import com.company.bj.agent.platform.core.registry.DefaultCapabilityRegistry;
-import com.company.bj.agent.platform.runtime.AgentInvoker;
+import com.company.bj.agent.platform.spi.capability.AgentInvoker;
 import com.company.bj.agent.platform.runtime.AgentRuntime;
 import com.company.bj.agent.platform.runtime.session.SessionEventStream;
 import com.company.bj.agent.platform.runtime.session.SessionManager;
@@ -359,17 +359,24 @@ public class PlatformServerConfiguration {
     }
 
     /**
-     * 调用端口的默认实现 —— <b>明确失败</b>。
+     * 调用端口的默认实现 —— <b>真实驱动框架智能体执行</b>。
      *
-     * <p>服务端本身不提供框架调用实现（框架调用归 adapter），
-     * 因此默认实现明确失败并给出可定位的消息，
-     * 而不是静默返回空结果。
+     * <p><b>为什么不再是「明确失败」的占位</b>：先前的默认实现
+     * {@code UnboundAgentInvoker} 必然失败 —— 平台装配出的智能体从未真正执行过。
+     * 默认实现应当是「能用的那个」。
+     *
+     * <p><b>框架类型不出本配置类</b>：真实实现位于 adapter
+     * （框架类型的唯一合法出口），本类只引用其平台侧类型。
+     *
+     * <p><b>业务方仍可覆盖</b>：本 Bean 未标 {@code @ConditionalOnMissingBean}
+     * 是<b>刻意</b>的 —— server 是平台自身的部署形态，
+     * 业务方自定义 {@link AgentInvoker} 的场景走 Starter（嵌入式路径）。
      *
      * @return 调用端口
      */
     @Bean
     public AgentInvoker agentInvoker() {
-        return new com.company.bj.agent.platform.runtime.UnboundAgentInvoker();
+        return new com.company.bj.agent.platform.adapter.FrameworkAgentInvoker();
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.company.bj.agent.platform.runtime;
 
 import com.company.bj.agent.platform.spi.capability.AgentHandle;
+import com.company.bj.agent.platform.spi.capability.AgentInvoker;
 
 /**
  * 未绑定调用实现 —— 明确失败，**不**静默返回空结果。

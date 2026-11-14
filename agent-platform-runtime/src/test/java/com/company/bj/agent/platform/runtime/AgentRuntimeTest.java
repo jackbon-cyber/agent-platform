@@ -8,6 +8,7 @@ import com.company.bj.agent.platform.core.registry.DefaultCapabilityRegistry;
 import com.company.bj.agent.platform.runtime.store.InMemoryAgentVersionStore;
 import com.company.bj.agent.platform.runtime.tenant.TenantFilter;
 import com.company.bj.agent.platform.spi.capability.AgentHandle;
+import com.company.bj.agent.platform.spi.capability.AgentInvoker;
 import com.company.bj.agent.platform.spi.governance.AgentVersion;
 import com.company.bj.agent.platform.spi.governance.TenantResolver;
 import java.time.Clock;
@@ -114,9 +115,15 @@ class AgentRuntimeTest {
     @DisplayName("9.11 调用经由 AgentInvoker 端口，框架类型不出现在 runtime")
     void invocationGoesThroughTheFrameworkAgnosticPort() {
         AtomicReference<String> received = new AtomicReference<>();
-        AgentInvoker recording = (sessionId, input) -> {
-            received.set(sessionId + "|" + input);
-            return AgentInvoker.InvocationResult.success("ok");
+        AtomicReference<AgentHandle> receivedAgent = new AtomicReference<>();
+        AgentInvoker recording = new AgentInvoker() {
+            @Override
+            public AgentInvoker.InvocationResult invoke(
+                    AgentHandle agent, String sessionId, String input) {
+                received.set(sessionId + "|" + input);
+                receivedAgent.set(agent);
+                return AgentInvoker.InvocationResult.success("ok");
+            }
         };
         AgentRuntime runtime = new AgentRuntime(assembler, versionStore, recording, tenantResolver());
 
@@ -126,6 +133,11 @@ class AgentRuntimeTest {
         assertThat(result.success()).isTrue();
         assertThat(result.output()).isEqualTo("ok");
         assertThat(received.get()).isEqualTo("session-9|输入");
+        assertThat(receivedAgent.get())
+                .as("端口必须拿到被调用的智能体句柄 —— 否则实现无从知道该调谁")
+                .isNotNull();
+        assertThat(receivedAgent.get())
+                .isSameAs(runtime.assemble("runtime-agent", "1.0.0"));
     }
 
     @Test

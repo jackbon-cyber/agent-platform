@@ -2,7 +2,8 @@ package com.company.bj.agent.platform.e2e;
 
 import com.company.bj.agent.platform.plugin.tool.AgentTool;
 import com.company.bj.agent.platform.plugin.tool.Parameter;
-import com.company.bj.agent.platform.runtime.AgentInvoker;
+import com.company.bj.agent.platform.spi.capability.AgentHandle;
+import com.company.bj.agent.platform.spi.capability.AgentInvoker;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -108,7 +109,7 @@ final class ArtifactToolInvoker implements AgentInvoker {
     }
 
     @Override
-    public InvocationResult invoke(String sessionId, String input) {
+    public InvocationResult invoke(AgentHandle agent, String sessionId, String input) {
         try {
             Class<?> toolClass = Class.forName(TOOL_CLASS_NAME, true, toolClassLoader);
             Method toolMethod = findToolMethod(toolClass);

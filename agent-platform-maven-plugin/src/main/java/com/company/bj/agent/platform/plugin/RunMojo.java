@@ -2,6 +2,8 @@ package com.company.bj.agent.platform.plugin;
 
 import com.company.bj.agent.platform.adapter.FrameworkAgentInvoker;
 import com.company.bj.agent.platform.core.AgentAssembler;
+import com.company.bj.agent.platform.core.capability.DefaultCapabilityWiring;
+import com.company.bj.agent.platform.core.capability.DefaultCapabilityWiringOptions;
 import com.company.bj.agent.platform.core.registry.DefaultCapabilityRegistry;
 import com.company.bj.agent.platform.runtime.RuntimeCapabilityContext;
 import com.company.bj.agent.platform.runtime.tenant.DefaultTenantResolver;
@@ -134,12 +136,23 @@ public final class RunMojo extends AbstractMojo {
     /**
      * 装配出可运行的智能体。
      *
+     * <p><b>走平台的默认能力装配</b>：注册表里注册平台已实现的能力，
+     * 否则脚手架生成的工程（预置了 8 项能力）会在装配期报「能力未注册」。
+     * 注册 ≠ 启用 —— 装配时仍然只装配定义显式声明过的那几项。
+     *
      * @param spec 智能体定义
      * @return 智能体句柄
      */
     private AgentHandle assemble(AgentSpec spec) {
-        AgentAssembler assembler = AgentAssembler.create(
-                DefaultCapabilityRegistry.withAdapterBuilder());
+        DefaultCapabilityRegistry registry = DefaultCapabilityRegistry.withAdapterBuilder();
+        DefaultCapabilityWiring.registerInto(
+                registry,
+                new DefaultCapabilityWiringOptions(
+                        DefaultCapabilityWiring.DEFAULT_SKILLS_ROOT,
+                        DefaultCapabilityWiring.DEFAULT_MEMORY_OWNER_KEY,
+                        new DefaultTenantResolver("local-run"),
+                        DefaultCapabilityWiring::selectSandboxBackend));
+        AgentAssembler assembler = AgentAssembler.create(registry);
         return assembler.assemble(spec, RuntimeCapabilityContext.create(
                 spec, new DefaultTenantResolver("local-run")));
     }

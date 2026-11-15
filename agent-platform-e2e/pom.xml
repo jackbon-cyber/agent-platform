@@ -74,6 +74,20 @@
       <version>${project.version}</version>
     </dependency>
     <!--
+      §10.1 的「发布」要**真起一个平台进程**并经 HTTP 登记：
+      server 提供真实的注册中心 REST 出口。
+    -->
+    <!--
+      starter：能力装配一致性守护需要同时看到 server / starter / maven-plugin
+      三条生产装配路径的产物 —— 只有 e2e 同时依赖它们。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-starter</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <!--
       §10.1/§10.2 要**真跑 Maven 子进程**（生成工程、打包、发布、引用），
       因此测试里要直接使用插件侧的 mojo 与配置契约。
     -->

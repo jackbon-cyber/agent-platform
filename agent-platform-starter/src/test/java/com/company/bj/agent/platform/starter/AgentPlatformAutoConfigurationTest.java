@@ -3,6 +3,7 @@ package com.company.bj.agent.platform.starter;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.company.bj.agent.platform.core.AgentAssembler;
+import com.company.bj.agent.platform.core.registry.DefaultCapabilityRegistry;
 import com.company.bj.agent.platform.runtime.AgentRuntime;
 import com.company.bj.agent.platform.runtime.session.SessionManager;
 import com.company.bj.agent.platform.runtime.tenant.TenantFilter;
@@ -257,5 +258,21 @@ class AgentPlatformAutoConfigurationTest {
         String content = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         assertThat(content)
                 .contains(AgentPlatformAutoConfiguration.class.getName());
+    }
+
+    @Test
+    @DisplayName("默认能力注册表开箱可用 —— 脚手架预置的能力都能装上")
+    void theDefaultCapabilityRegistryIsReadyOutOfTheBox() {
+        runner.run(context -> {
+            DefaultCapabilityRegistry registry =
+                    context.getBean(DefaultCapabilityRegistry.class);
+
+            assertThat(registry.registeredCapabilityIds())
+                    .as("Starter 提供的注册表必须含平台已实现的全部能力 —— "
+                            + "否则脚手架生成的工程在装配期报「能力未注册」")
+                    .containsAll(
+                            com.company.bj.agent.platform.core.capability.ImplementedCapabilities
+                                    .byCapabilityId().keySet());
+        });
     }
 }

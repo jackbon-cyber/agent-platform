@@ -87,6 +87,24 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
         return new DefaultCapabilityRegistry(HarnessAgentBuilder::new);
     }
 
+    /**
+     * 返回本注册表中<b>已注册</b>的能力标识集合，保持注册顺序。
+     *
+     * <p><b>它与「装配结果」是两件事</b>：
+     * 注册表里有全部能力，但装配时只装配定义<b>显式声明过</b>的那几项。
+     * 本方法回答的是「哪些能力可被装配」，不回答「本次装配了哪些」。
+     *
+     * <p><b>为什么需要这个出口</b>：部署侧与守护测试都需要回答
+     * 「这份注册表齐不齐」—— 齐不齐决定脚手架生成的工程能不能装起来。
+     * 没有这个出口的话，唯一的办法是反射读私有字段，
+     * 那是把实现细节当契约用。
+     *
+     * @return 已注册的能力标识集合
+     */
+    public Set<String> registeredCapabilityIds() {
+        return Set.copyOf(capabilities.keySet());
+    }
+
     @Override
     public void register(AgentCapability capability) {
         if (capability == null) {

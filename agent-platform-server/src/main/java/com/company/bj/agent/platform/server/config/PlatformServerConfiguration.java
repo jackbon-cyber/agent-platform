@@ -1,6 +1,8 @@
 package com.company.bj.agent.platform.server.config;
 
 import com.company.bj.agent.platform.core.AgentAssembler;
+import com.company.bj.agent.platform.core.capability.DefaultCapabilityWiring;
+import com.company.bj.agent.platform.core.capability.DefaultCapabilityWiringOptions;
 import com.company.bj.agent.platform.core.registry.DefaultCapabilityRegistry;
 import com.company.bj.agent.platform.spi.capability.AgentInvoker;
 import com.company.bj.agent.platform.runtime.AgentRuntime;
@@ -284,11 +286,28 @@ public class PlatformServerConfiguration {
     /**
      * 能力注册表 —— 由 adapter 的框架构建器供给构建器。
      *
+     * <p><b>默认能力已注册</b>：本 Bean 走
+     * {@link DefaultCapabilityWiring} 注册平台已实现的能力 ——
+     * 否则「声明了能力」与「装得上能力」之间缺一环，
+     * 脚手架生成的工程会在装配期报「能力未注册」。
+     *
+     * <p><b>注册 ≠ 启用</b>：注册表里有全部能力，
+     * 但装配时仍然只装配定义<b>显式声明过</b>的那几项。
+     *
+     * @param tenantResolver 租户解析器 —— 记忆作用域绑定到当前租户
      * @return 能力注册表
      */
     @Bean
-    public DefaultCapabilityRegistry capabilityRegistry() {
-        return DefaultCapabilityRegistry.withAdapterBuilder();
+    public DefaultCapabilityRegistry capabilityRegistry(TenantResolver tenantResolver) {
+        DefaultCapabilityRegistry registry = DefaultCapabilityRegistry.withAdapterBuilder();
+        DefaultCapabilityWiring.registerInto(
+                registry,
+                new DefaultCapabilityWiringOptions(
+                        DefaultCapabilityWiring.DEFAULT_SKILLS_ROOT,
+                        DefaultCapabilityWiring.DEFAULT_MEMORY_OWNER_KEY,
+                        tenantResolver,
+                        DefaultCapabilityWiring::selectSandboxBackend));
+        return registry;
     }
 
     /**

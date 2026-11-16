@@ -17,6 +17,7 @@ import com.company.bj.agent.platform.core.capability.tracing.TracingCapability;
 import com.company.bj.agent.platform.core.registry.DefaultCapabilityRegistry;
 import com.company.bj.agent.platform.adapter.knowledge.local.LocalLexicalKnowledgeProvider;
 import com.company.bj.agent.platform.adapter.mcp.DefaultMcpClientFactory;
+import com.company.bj.agent.platform.adapter.sandbox.cli.CommandLineAvailabilityProbe;
 import com.company.bj.agent.platform.adapter.sandbox.cli.CommandLineRunner;
 import com.company.bj.agent.platform.adapter.sandbox.container.ContainerSandboxBackend;
 import com.company.bj.agent.platform.adapter.sandbox.kubernetes.KubernetesSandboxBackend;
@@ -77,6 +78,9 @@ import java.util.Set;
  * 后端标识<b>不出现在</b>智能体定义与策略对象里（spec 硬约束）。
  * 本类在<b>装配期</b>按可用性探测自动选择 ——
  * 这属于<b>部署侧行为</b>，不构成「把后端硬编码进定义」。
+ * 探测口径是「后端<b>真的能用</b>」（docker daemon 可达 / 集群可达），
+ * 而不只是「可执行文件在 PATH 里」——
+ * 后者会在 Docker Desktop 未启动时误判可用，让失败推迟到真实业务处理中。
  * 两个后端都不可用时，注入一个<b>总是报告不可用</b>的后端，
  * 由 {@link SandboxCapability#validate} 在装配期拒绝并给出可定位消息 ——
  * <b>复用既有的判定逻辑</b>，不引入第二套判定，也不静默回退。
@@ -233,10 +237,21 @@ public final class DefaultCapabilityWiring {
     /**
      * 按可用性探测选择沙箱后端。
      *
-     * <p><b>探测只做「可执行文件存在性」检查</b> —— 不启动容器、不连集群。
-     * 装配可能每次运行都发生，把它变成一个重 IO 的操作不可接受。
-     * 真正的不可用（daemon 没起、集群不可达）在<b>实际创建沙箱时</b>
-     * 由后端自己暴露 —— 它知道更多上下文，错误信息更准。
+     * <p><b>探测口径是「后端真的能用」而不是「可执行文件在 PATH 里」</b>：
+     * {@code docker.exe} 存在但 daemon 没起（Windows 上 Docker Desktop 未启动
+     * 就是这种形态）是真实存在的部署状态 ——
+     * 只查文件存在性会让装配期<b>误判后端可用</b>，
+     * 直到真实业务要建沙箱时才失败，那时已经在处理请求了。
+     * 因此探测执行一条<b>只读零副作用</b>的命令：
+     * docker 问 {@code docker version}（daemon 版本），
+     * kubectl 问 {@code kubectl version}（集群版本）。
+     *
+     * <p><b>探测有超时</b>：CLI 卡住（daemon 半死、集群网络黑洞）不能让装配一直等。
+     * 超时后进程被强制销毁，不留孤儿进程。
+     *
+     * <p><b>两个后端都不可用时</b>返回占位后端，
+     * 由 {@link SandboxCapability#validate} 在装配期拒绝 —
+     * <b>复用既有的判定逻辑</b>，不引入第二套判定，也不静默回退。
      *
      * @return 后端选择结果；两者都不可用时返回占位后端
      */
@@ -267,21 +282,37 @@ public final class DefaultCapabilityWiring {
     /**
      * 默认探测 —— 容器优先，其次编排集群。
      *
+     * <p>探测的是<b>后端真的可用</b>（daemon 可达 / 集群可达），
+     * 不是「可执行文件在 PATH 里」。
+     *
      * @return 后端选择结果
      */
     private static SandboxBackendSelection probeDefaultSandboxBackend() {
-        boolean dockerAvailable = isExecutableAvailable(DOCKER_EXECUTABLE);
-        boolean kubectlAvailable = isExecutableAvailable(KUBECTL_EXECUTABLE);
+        CommandLineRunner runner = new CommandLineRunner();
+        CommandLineAvailabilityProbe probe = new CommandLineAvailabilityProbe(runner);
 
-        if (dockerAvailable) {
+        // 先看可执行文件在不在 —— 不在就<b>连探测都不必做</b>，
+        // 省掉一次进程创建（文件不存在时启动必然失败）。
+        boolean dockerExecutablePresent = isExecutableAvailable(DOCKER_EXECUTABLE);
+        boolean kubectlExecutablePresent = isExecutableAvailable(KUBECTL_EXECUTABLE);
+
+        // docker 在 PATH 里但 daemon 没起 —— 这是「不可用」，
+        // 但不能因此就跳过 kubectl：编排集群后端可能恰恰是这台机器上唯一能用的。
+        // 因此两者<b>独立探测</b>，而不是「docker 不可用就不看 kubectl」。
+        boolean dockerUsable = dockerExecutablePresent
+                && probe.isDockerDaemonReachable(DOCKER_EXECUTABLE);
+        boolean kubectlUsable = kubectlExecutablePresent
+                && probe.isKubernetesClusterReachable(KUBECTL_EXECUTABLE);
+
+        if (dockerUsable) {
             ContainerSandboxBackend backend = new ContainerSandboxBackend(
-                    new CommandLineRunner(), DOCKER_EXECUTABLE, () -> true);
+                    runner, DOCKER_EXECUTABLE, () -> true);
             return new SandboxBackendSelection(
                     ContainerSandboxBackend.BACKEND_ID, backend, "");
         }
-        if (kubectlAvailable) {
+        if (kubectlUsable) {
             KubernetesSandboxBackend backend = new KubernetesSandboxBackend(
-                    new CommandLineRunner(),
+                    runner,
                     KUBECTL_EXECUTABLE,
                     DEFAULT_KUBERNETES_NAMESPACE,
                     () -> true,
@@ -290,12 +321,50 @@ public final class DefaultCapabilityWiring {
                     KubernetesSandboxBackend.BACKEND_ID, backend, "");
         }
         // 两者都不可用 —— 返回占位后端，由 SandboxCapability 在装配期拒绝。
-        String reason = "沙箱后端在当前环境均不可用：容器化后端需要 "
-                + DOCKER_EXECUTABLE + " 可执行文件，编排集群后端需要 "
-                + KUBECTL_EXECUTABLE + " 可执行文件，二者均未在 PATH 中找到"
-                + "（装配失败，不做静默回退）";
+        // 原因消息区分「可执行文件缺失」与「存在但服务不可达」——
+        // 这两种情况的处置动作完全不同（前者装 CLI，后者起服务）。
+        String reason = describeUnavailableBackends(
+                dockerExecutablePresent, kubectlExecutablePresent);
         return new SandboxBackendSelection(
                 UNAVAILABLE_BACKEND_ID, new UnavailableSandboxBackend(reason), reason);
+    }
+
+    /**
+     * 描述沙箱后端不可用的原因。
+     *
+     * <p><b>为什么区分「可执行文件缺失」与「服务不可达」</b>：
+     * 前者的处置是「安装 CLI」，后者的处置是「启动 daemon / 连集群」。
+     * 混在一句里，运维只能自己猜该做哪件事。
+     *
+     * @param dockerExecutablePresent docker 可执行文件是否存在
+     * @param kubectlExecutablePresent kubectl 可执行文件是否存在
+     * @return 可用性诊断文本
+     */
+    private static String describeUnavailableBackends(
+            boolean dockerExecutablePresent, boolean kubectlExecutablePresent) {
+        StringBuilder reason = new StringBuilder();
+        reason.append("沙箱后端在当前环境均不可用：");
+        if (dockerExecutablePresent) {
+            reason.append("容器化后端的 ")
+                    .append(DOCKER_EXECUTABLE)
+                    .append(" 可执行文件存在，但 docker daemon 不可达")
+                    .append("（请启动 Docker 服务）");
+        } else {
+            reason.append("容器化后端需要 ").append(DOCKER_EXECUTABLE)
+                    .append(" 可执行文件（未在 PATH 中找到）");
+        }
+        reason.append("；");
+        if (kubectlExecutablePresent) {
+            reason.append("编排集群后端的 ")
+                    .append(KUBECTL_EXECUTABLE)
+                    .append(" 可执行文件存在，但集群不可达")
+                    .append("（请检查 kubeconfig 与集群连通性）");
+        } else {
+            reason.append("编排集群后端需要 ").append(KUBECTL_EXECUTABLE)
+                    .append(" 可执行文件（未在 PATH 中找到）");
+        }
+        reason.append("；装配失败，不做静默回退");
+        return reason.toString();
     }
 
     /**

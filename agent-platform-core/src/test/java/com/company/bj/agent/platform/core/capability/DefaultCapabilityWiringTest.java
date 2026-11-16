@@ -134,6 +134,40 @@ class DefaultCapabilityWiringTest {
     }
 
     @Test
+    @DisplayName("默认探测在 docker 存在但 daemon 不可达时不得选中容器化后端")
+    void defaultProbeMustNotSelectTheContainerBackendWhenTheDaemonIsUnreachable() {
+        DefaultCapabilityWiring.SandboxBackendSelection selection =
+                DefaultCapabilityWiring.selectSandboxBackend();
+
+        assertThat(selection.backendId())
+                .as("docker 可执行文件存在但 daemon 不可达时，"
+                        + "不得声称容器化后端可用 —— 那会让失败推迟到真实业务处理中")
+                .isNotEqualTo("container");
+    }
+
+    @Test
+    @DisplayName("默认探测在两个后端都不可用时给出可定位的诊断且区分「缺失」与「不可达」")
+    void defaultProbeMustGiveAnActionableReasonWhenNoBackendIsUsable() {
+        DefaultCapabilityWiring.SandboxBackendSelection selection =
+                DefaultCapabilityWiring.selectSandboxBackend();
+
+        if (selection.available()) {
+            // 本机确实有可用的沙箱后端 —— 该断言在本机不适用（不是缺陷）。
+            return;
+        }
+        assertThat(selection.unavailableReason())
+                .as("诊断必须指明每个后端为什么不可用")
+                .contains("沙箱后端在当前环境均不可用")
+                .contains("docker")
+                .contains("kubectl");
+        assertThat(selection.unavailableReason())
+                .as("必须区分「可执行文件缺失」与「存在但服务不可达」——"
+                        + "两者的处置动作完全不同（装 CLI vs 起服务）")
+                .containsPattern("可执行文件(存在|需要).*(daemon 不可达|集群不可达)|"
+                        + "未在 PATH 中找到");
+    }
+
+    @Test
     @DisplayName("两个后端都不可用时，声明了沙箱的定义在装配期失败且消息可定位")
     void shouldFailAtAssemblyWhenNoSandboxBackendIsAvailable() {
         DefaultCapabilityRegistry registry = newRegistryWithUnavailableSandbox();

@@ -244,4 +244,32 @@ class ArchetypeTemplateResourcesTest {
         assertThat(readme).contains("mvn agent:validate");
         assertThat(readme).contains("mvn agent:package");
     }
+
+    @Test
+    @DisplayName("沙箱探测的描述与实现口径一致（判定「真的能用」而非「可执行文件在 PATH 里」）")
+    void theSandboxProbeDescriptionMustMatchTheImplementedSemantics() throws IOException {
+        String readme = readTemplate("README.md");
+        String agentYaml = readTemplate("src/main/resources/agent.yaml");
+
+        for (String template : List.of(readme, agentYaml)) {
+            assertThat(template)
+                    .as("文档不得声称探测只做可执行文件存在性检查 —— "
+                            + "实现判定的是 daemon/集群是否真的可达")
+                    .doesNotContain("可执行文件存在性");
+            assertThat(template)
+                    .as("文档必须说明判定口径是「后端真的能用」")
+                    .containsPattern("daemon 可达|集群可达|真的能用");
+        }
+    }
+
+    @Test
+    @DisplayName("沙箱不可用的诊断区分「缺失」与「不可达」两种情形")
+    void theSandboxDiagnosticsMustDistinguishMissingFromUnreachable() throws IOException {
+        String readme = readTemplate("README.md");
+
+        assertThat(readme)
+                .as("两种情形的处置动作完全不同（装 CLI vs 起服务），文档必须区分")
+                .contains("未在 PATH 中找到")
+                .containsPattern("daemon 不可达|集群不可达");
+    }
 }

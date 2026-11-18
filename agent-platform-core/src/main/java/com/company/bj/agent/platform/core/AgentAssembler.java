@@ -182,7 +182,9 @@ public final class AgentAssembler {
      *   <li>{@code effectiveModel} —— 定义中生效的模型标识
      *       （<b>不含</b>降级模型 —— 降级是运行期的兜底，不是装配期生效的模型）；</li>
      *   <li>{@code timeouts} —— 执行超时（{@code execution}）与会话超时（{@code session}）；</li>
-     *   <li>{@code assembledAt} —— 装配时刻。</li>
+     *   <li>{@code assembledAt} —— 装配时刻；</li>
+     *   <li>{@code portResolutions} —— 本次装配的端口解析结果 ——
+     *       快照据此记录每个端口的落点，<b>降级事实因此显式可见</b>。</li>
      * </ul>
      *
      * @param spec 智能体定义
@@ -204,7 +206,8 @@ public final class AgentAssembler {
                 capabilityIds,
                 effectiveModel(spec),
                 timeouts(spec),
-                Instant.now(clock)));
+                Instant.now(clock),
+                assembly.portResolutions()));
     }
 
     /**

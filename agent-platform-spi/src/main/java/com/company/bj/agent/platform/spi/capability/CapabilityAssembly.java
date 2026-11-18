@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.spi.capability;
 
+import com.company.bj.agent.platform.spi.port.PortResolution;
 import com.company.bj.agent.platform.spi.prompt.PromptFragment;
 import java.util.List;
 
@@ -31,4 +32,21 @@ public interface CapabilityAssembly {
      * @return 提示词片段列表
      */
     List<PromptFragment> promptFragments();
+
+    /**
+     * 返回本次装配的端口解析结果，按端口声明顺序排列。
+     *
+     * <p><b>为什么用 default 而不是抽象方法</b>：端口解析是后加的出口，
+     * 任何按本接口自行实现装配结果的第三方实现都不该因它而编译失败 ——
+     * default 让「未接入端口解析」成为一个<b>可达且无害</b>的状态：
+     * 快照里没有端口解析段，而不是整份装配跑不起来。
+     *
+     * <p><b>降级事实经此出口显式可见</b>：解析结果里的降级标记与降级原因
+     * 会随快照落盘，因此「本次装配用了降级实现」不会静默。
+     *
+     * @return 端口解析结果列表；未接入端口解析时返回空列表
+     */
+    default List<PortResolution> portResolutions() {
+        return List.of();
+    }
 }

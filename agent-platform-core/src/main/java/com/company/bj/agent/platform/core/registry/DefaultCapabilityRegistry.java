@@ -2,16 +2,20 @@ package com.company.bj.agent.platform.core.registry;
 
 import com.company.bj.agent.platform.adapter.HarnessAgentBuilder;
 import com.company.bj.agent.platform.core.AssemblyFragments;
+import com.company.bj.agent.platform.core.port.PortAssemblyResolver;
 import com.company.bj.agent.platform.spi.capability.AgentBuilder;
 import com.company.bj.agent.platform.spi.capability.AgentCapability;
 import com.company.bj.agent.platform.spi.capability.CapabilityAssembly;
 import com.company.bj.agent.platform.spi.capability.CapabilityContext;
 import com.company.bj.agent.platform.spi.capability.CapabilityRegistry;
+import com.company.bj.agent.platform.spi.port.PortRegistry;
+import com.company.bj.agent.platform.spi.port.PortResolution;
 import com.company.bj.agent.platform.spi.prompt.PromptFragment;
 import com.company.bj.agent.platform.spi.prompt.PromptPriority;
 import com.company.bj.agent.platform.spec.AgentSpec;
 import com.company.bj.agent.platform.spec.CapabilityConfigSchema;
 import com.company.bj.agent.platform.spec.CapabilitySpec;
+import com.company.bj.agent.platform.spec.IntegrationSpec;
 import com.company.bj.agent.platform.spec.Metadata;
 import com.company.bj.agent.platform.spec.ModelSpec;
 import java.util.ArrayList;
@@ -55,6 +59,13 @@ import java.util.function.Supplier;
  * <p><b>便捷工厂</b>：{@link #withAdapterBuilder()} 是显式的便捷工厂，
  * 它以 adapter 的框架实现作为构建器来源 ——
  * 那是调用方主动选择的构造路径，而非本类的装配主路径。
+ *
+ * <p><b>端口解析在本类的装配流程内完成</b>：定义里声明了端口选择时，
+ * 装配期即完成实现选择与<b>能力兼容性校验</b>，不满足则本次装配失败 ——
+ * 能力不匹配若推迟到运行期，症状（检索结果为空）会远离病因。
+ * 端口注册表是<b>可选依赖</b>：未注入时本类不做端口解析，
+ * 定义里的端口选择也不会被静默忽略 —— 未注入注册表却声明了端口选择，
+ * 同样在装配期失败（否则「声明了却没人实现」会被无声吞掉）。
  */
 public final class DefaultCapabilityRegistry implements CapabilityRegistry {
 
@@ -64,16 +75,35 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
     /** 构建器工厂 —— 每次装配产出一个全新的构建器。 */
     private final Supplier<AgentBuilder> builderFactory;
 
+    /** 端口注册表 —— 可选依赖；为 {@code null} 表示未接入端口解析。 */
+    private final PortRegistry portRegistry;
+
     /**
-     * 构造注册表。
+     * 构造注册表（不接入端口解析）。
+     *
+     * <p><b>保留这个构造路径</b>：既有调用方（端到端装配、守护测试）
+     * 并未接入端口注册表，空注册表是一个<b>可达且有用</b>的状态 ——
+     * 它们装配的定义里没有端口选择。
      *
      * @param builderFactory 构建器工厂；每次调用须产出<b>全新</b>的构建器
      */
     public DefaultCapabilityRegistry(Supplier<AgentBuilder> builderFactory) {
+        this(builderFactory, null);
+    }
+
+    /**
+     * 构造注册表，并接入端口注册表。
+     *
+     * @param builderFactory 构建器工厂；每次调用须产出<b>全新</b>的构建器
+     * @param portRegistry 端口注册表；为 {@code null} 表示不接入端口解析
+     */
+    public DefaultCapabilityRegistry(
+            Supplier<AgentBuilder> builderFactory, PortRegistry portRegistry) {
         if (builderFactory == null) {
             throw new IllegalArgumentException("构建器工厂不能为空");
         }
         this.builderFactory = builderFactory;
+        this.portRegistry = portRegistry;
     }
 
     /**
@@ -162,6 +192,11 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
         // ⑤ 两两检查互斥关系（对称检测：A 声明互斥 B 即视为冲突）
         checkConflicts(declaredIds);
 
+        // ⑤′ 端口解析与能力兼容性校验 ——
+        // 放在能力装配**之前**：端口能力不匹配时，能力尚未 apply，
+        // 不存在「已装配一半」的状态需要回滚。
+        List<PortResolution> portResolutions = resolvePorts(spec);
+
         // ⑥ 本次装配独占的构建器与片段收集域 —— 保证幂等（R-T4）
         AgentBuilder builder = builderFactory.get();
         if (builder == null) {
@@ -210,7 +245,33 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
         }
 
         // ⑩ 构造装配结果
-        return new ImmutableAssembly(assembled, builder, domain.promptFragments());
+        return new ImmutableAssembly(assembled, builder, domain.promptFragments(), portResolutions);
+    }
+
+    /**
+     * 解析定义里的端口选择并校验能力兼容性。
+     *
+     * <p><b>未接入端口注册表却声明了端口选择时必须失败</b>：
+     * 静默忽略会让「我明明声明了实现，怎么装的是另一个」变成无解的谜题 ——
+     * 而这是定义侧作者能自己发现的问题。
+     *
+     * @param spec 智能体定义
+     * @return 端口解析结果列表；未声明端口选择时返回空列表
+     * @throws IllegalStateException 未接入端口注册表却声明了端口选择时抛出
+     */
+    private List<PortResolution> resolvePorts(AgentSpec spec) {
+        List<IntegrationSpec> integrations = spec.integrations();
+        boolean declared = integrations != null && integrations.stream()
+                .anyMatch(integration -> integration != null
+                        && !integration.ports().isEmpty());
+        if (!declared) {
+            return List.of();
+        }
+        if (portRegistry == null) {
+            throw new IllegalStateException(
+                    "定义声明了端口选择，但装配未接入端口注册表 —— 声明了却没人实现会被无声吞掉");
+        }
+        return new PortAssemblyResolver(portRegistry).resolve(integrations);
     }
 
     /**
@@ -335,11 +396,13 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
      * @param capabilities 装配进来的能力，按装配顺序
      * @param builder 本次装配使用的构建器
      * @param promptFragments 本次装配收集到的提示词片段
+     * @param portResolutions 本次装配的端口解析结果；缺省时视为空列表
      */
     private record ImmutableAssembly(
             List<AgentCapability> capabilities,
             AgentBuilder builder,
-            List<PromptFragment> promptFragments) implements CapabilityAssembly {
+            List<PromptFragment> promptFragments,
+            List<PortResolution> portResolutions) implements CapabilityAssembly {
 
         /**
          * 规范化构造：列表缺省时视为空列表。
@@ -347,6 +410,12 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
         ImmutableAssembly {
             capabilities = capabilities == null ? List.of() : List.copyOf(capabilities);
             promptFragments = promptFragments == null ? List.of() : List.copyOf(promptFragments);
+            portResolutions = portResolutions == null ? List.of() : List.copyOf(portResolutions);
+        }
+
+        @Override
+        public List<PortResolution> portResolutions() {
+            return portResolutions;
         }
     }
 }

@@ -162,7 +162,21 @@ final class SpecStructure {
                     Field.scalar("type", true, "String"),
                     Field.scalar("endpoint", false, "String"),
                     Field.scalar("enabled", false, "Boolean"),
-                    Field.freeMapping("config", false)),
+                    Field.freeMapping("config", false),
+                    // 端口选择段 —— 可选。
+                    //
+                    // 必须在此登记：形状层对未声明字段一律拒绝，
+                    // 不登记的话 YAML 里写 ports 会被当成未知字段直接拒掉，
+                    // 新段就成了「声明了但用不了」。
+                    //
+                    // options 用自由映射：它是实现方的差异化配置，
+                    // 键集合由各实现自己定义，不在形状层约束。
+                    Field.objectSequence(
+                            "ports",
+                            false,
+                            Field.scalar("portId", true, "String"),
+                            Field.scalar("implementationId", true, "String"),
+                            Field.freeMapping("options", false))),
             Field.objectSequence(
                     "subAgents",
                     false,

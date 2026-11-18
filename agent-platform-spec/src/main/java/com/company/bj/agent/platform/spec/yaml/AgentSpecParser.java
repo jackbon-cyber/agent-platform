@@ -13,6 +13,7 @@ import com.company.bj.agent.platform.spec.SpecViolation;
 import com.company.bj.agent.platform.spec.SubAgentSpec;
 import com.company.bj.agent.platform.spec.ToolSpec;
 import com.company.bj.agent.platform.spec.WorkspaceSpec;
+import com.company.bj.agent.platform.spec.port.PortSelection;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -391,9 +392,40 @@ public final class AgentSpecParser {
                     text(item, "type"),
                     text(item, "endpoint"),
                     enabled,
-                    freeMap(item, "config")));
+                    freeMap(item, "config"),
+                    portSelections(item)));
         }
         return List.copyOf(specs);
+    }
+
+    /**
+     * 读取集成声明里的端口选择段。
+     *
+     * <p><b>缺省为空列表</b>：既有定义不含该段是<b>完全合法</b>的 ——
+     * 未声明端口选择表示「按端口注册表的默认优先级链解析」，
+     * 不是错误。因此这里只读不判，形状层的必填校验已在更早一步完成。
+     *
+     * @param node 集成声明节点
+     * @return 端口选择列表；未声明该段时返回空列表
+     */
+    private static List<PortSelection> portSelections(Node node) {
+        Node portsNode = child(node, "ports");
+        if (!(portsNode instanceof org.yaml.snakeyaml.nodes.SequenceNode sequence)) {
+            return List.of();
+        }
+        List<PortSelection> selections = new ArrayList<>();
+        for (Node item : sequence.getValue()) {
+            String portId = text(item, "portId");
+            String implementationId = text(item, "implementationId");
+            Map<String, Object> options = freeMap(item, "options");
+            // 端口标识与实现标识是必填项 —— 形状层已校验过，
+            // 此处仍做空值兜底，避免构造出非法的选择声明把语义校验的报错盖掉。
+            if (portId == null || portId.isBlank() || implementationId == null || implementationId.isBlank()) {
+                continue;
+            }
+            selections.add(new PortSelection(portId, implementationId, options));
+        }
+        return List.copyOf(selections);
     }
 
     /**

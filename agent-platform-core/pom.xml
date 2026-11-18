@@ -69,6 +69,18 @@
       <artifactId>assertj-core</artifactId>
       <scope>test</scope>
     </dependency>
+    <!--
+      Jackson JSR-310：装配快照里的超时与时间戳是 java.time 类型，
+      反序列化历史快照需要 JavaTimeModule。
+      显式声明而非依赖传递 —— 传递依赖一旦被上游裁掉，
+      「旧快照仍能反序列化」这条守护会无声失效。
+      版本由父级 jackson-bom 统一管理。
+    -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.datatype</groupId>
+      <artifactId>jackson-datatype-jsr310</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>

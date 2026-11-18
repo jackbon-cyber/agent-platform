@@ -1,13 +1,17 @@
 package com.company.bj.agent.platform.adapter.message;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.company.bj.agent.platform.adapter.contract.MessageBusContract;
 import com.company.bj.agent.platform.adapter.message.file.FileMessageBus;
 import com.company.bj.agent.platform.adapter.message.memory.InMemoryMessageBus;
 import com.company.bj.agent.platform.spi.message.MessageBusPort;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,6 +52,13 @@ class MessageBusContractTest {
         MessageBusContract.verify(busFactory);
     }
 
+    @Test
+    @DisplayName("契约 实现清单中同时存在降级实现与非降级实现")
+    void implementationListContainsBothDegradedAndProductionImplementations() {
+        MessageBusContract.implementationsMustIncludeBothDegradedAndProduction(
+                implementationEntries());
+    }
+
     /**
      * 全部消息总线实现 —— 新增实现只需在这里加一条。
      *
@@ -57,11 +68,25 @@ class MessageBusContractTest {
      * @return 实现清单
      */
     Stream<Arguments> implementations() {
-        return Stream.of(
-                Arguments.of(
+        return implementationEntries().stream()
+                .map(entry -> Arguments.of(entry.name(), entry.busFactory()));
+    }
+
+    /**
+     * 全部消息总线实现条目 —— 参数化运行与清单级断言共用的<b>单一来源</b>。
+     *
+     * <p><b>为什么清单只写一份</b>：参数化运行器与「清单里必须有降级实现」
+     * 这条断言若各写一份清单，两者会随时间漂移 ——
+     * 新增实现时只改了一处，清单级断言就检查不到它。
+     *
+     * @return 实现条目清单
+     */
+    private List<MessageBusContract.Implementation> implementationEntries() {
+        return List.of(
+                new MessageBusContract.Implementation(
                         "InMemoryMessageBus（降级实现）",
                         (Supplier<MessageBusPort>) InMemoryMessageBus::new),
-                Arguments.of(
+                new MessageBusContract.Implementation(
                         "FileMessageBus（生产实现）",
                         (Supplier<MessageBusPort>) () -> new FileMessageBus(
                                 temporaryMessagesRoot())));

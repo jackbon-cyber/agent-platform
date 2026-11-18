@@ -15,8 +15,20 @@ import java.util.Objects;
  * record 生成的 {@code equals} 对数组分量走<b>引用比较</b>（{@link Object#equals(Object)}），
  * 因此两个「内容相同但数组实例不同」的信封<b>不相等</b> ——
  * {@code assertThat(actual).isEqualTo(expected)} 会失败，而失败原因与载荷内容无关。
- * 本 record 因此额外提供 {@link #samePayload(MessageEnvelope)}，
- * 它做<b>内容</b>比较；契约测试与调用方应当使用它，而不是依赖 record 的 {@code equals}。
+ * <b>本 record 因此覆盖了 {@code equals} 与 {@code hashCode}</b>，
+ * 改为按<b>内容</b>比较载荷 ——
+ * 于是「信封是值对象」这一语义在 {@code equals} 上得到了兑现，
+ * 契约测试与调用方可以直接用 {@code isEqualTo} 断言整个信封。
+ * {@link #samePayload(MessageEnvelope)} 是语义更明确的简写，
+ * 用于只想比较载荷、其余字段无关的场景。
+ *
+ * <p><b>为什么不回退到 record 默认的 {@code equals}</b>：
+ * 消息信封是值对象 —— 载荷内容相同的两个信封本就是同一个消息的两个副本，
+ * 对它们做引用比较属于把实现细节（数组实例）误当成语义。
+ * 覆盖后的 {@code equals} 与 {@code hashCode} 使用<b>同一套操作数</b>
+ * （{@code Arrays.equals} 对 {@code Arrays.hashCode}，
+ * 其余字段 {@code Objects.equals} 对 {@code Objects.hash}），
+ * 因此「相等蕴含哈希相等」成立，{@code HashMap} / {@code HashSet} 语义正确。
  *
  * <p><b>零技术栈</b>：本 record 只用 JDK 类型 ——
  * 不出现消息中间件客户端类型、序列化框架类型或任何框架类型。
@@ -64,8 +76,10 @@ public record MessageEnvelope(
     /**
      * 判断两个信封的载荷<b>内容</b>是否相同。
      *
-     * <p>供契约测试与需要「内容比较」的调用方使用 ——
-     * record 的 {@code equals} 对数组走引用比较，不能用于载荷比较。
+     * <p>供契约测试与需要「只比较载荷、其余字段无关」的调用方使用 ——
+     * 本 record 的 {@code equals} 已按内容比较载荷，
+     * 因此「比较整个信封」时直接用 {@code equals} 即可；
+     * 本方法是语义更明确的简写。
      *
      * @param other 待比较的信封；不可为 {@code null}
      * @return 载荷内容相同返回 {@code true}

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -37,6 +38,11 @@ import java.util.stream.Stream;
  * 序号保证<b>投递顺序</b>，主题散列目录保证<b>不同主题的消息互不干扰</b>，
  * 且订阅时不必扫描全目录。
  *
+ * <p><b>取走即消费</b>：
+ * 订阅取走消息后，该消息文件被<b>改名</b>为「已消费」形态并移出待消费范围，
+ * 因此后续订阅（含换实例后）不会再次取到它。
+ * 改名而非删除，是为了让「消息确实被消费过」这件事留下可查的痕迹。
+ *
  * <p><b>零第三方依赖</b>：只用 JDK 类型与 spi 契约。
  */
 public final class FileMessageBus implements MessageBusPort {
@@ -49,6 +55,9 @@ public final class FileMessageBus implements MessageBusPort {
 
     /** 消息文件后缀。 */
     private static final String MESSAGE_FILE_SUFFIX = ".msg";
+
+    /** 已消费消息文件的后缀 —— 移出待消费目录后加上此后缀。 */
+    private static final String CONSUMED_FILE_SUFFIX = ".consumed";
 
     /** 文件内容里字段之间的分隔符 —— 用不可见字符避免与载荷内容冲突。 */
     private static final String FIELD_SEPARATOR = "\u0000";
@@ -137,6 +146,11 @@ public final class FileMessageBus implements MessageBusPort {
                 break;
             }
             messages.add(readMessage(messageFile));
+            // 取走即消费 —— 契约规定 poll 返回的消息视为已被消费，
+            // 后续 poll 不得再次返回同一条消息。
+            // 这里在读完内容之后才把文件移出待消费目录，
+            // 保证「读取失败」不会导致消息丢失。
+            markConsumed(messageFile);
         }
         return List.copyOf(messages);
     }
@@ -146,7 +160,10 @@ public final class FileMessageBus implements MessageBusPort {
         return new PortCapability(Map.of(
                 TRANSACTIONAL, "false",
                 SUPPORTS_EXPIRATION, "false",
-                SUPPORTS_PARTITION_KEY, "true",
+                // 本实现<b>不按消息键分区</b> —— 落盘目录只按主题划分，
+                // 消息键仅随消息体落盘。因此如实声明为 false，
+                // 避免装配期「要求支持分区键」的校验通过后运行期却只按主题路由。
+                SUPPORTS_PARTITION_KEY, "false",
                 DURABLE, "true",
                 DEGRADED, "false"));
     }
@@ -248,6 +265,34 @@ public final class FileMessageBus implements MessageBusPort {
         Path topicDirectory = topicDirectory(topic);
         String fileName = String.format("%020d", sequence.getAndIncrement()) + MESSAGE_FILE_SUFFIX;
         return topicDirectory.resolve(fileName);
+    }
+
+    /**
+     * 把已读出的消息文件标记为已消费 —— 移入同目录下的「已消费」命名空间。
+     *
+     * <p><b>为什么用「改名」而不是「删除」</b>：
+     * 删除会丢掉「这条消息确实被消费过」的证据 ——
+     * 而排查「消息重复投递」与「消息丢失」时，
+     * 「已消费文件是否还在」正是第一手线索。
+     * 改名是<b>原子</b>操作（同一文件系统内的 {@code rename}），
+     * 因此不会像「先标记再删除」那样留下「标记成功但删除失败」的中间态。
+     *
+     * <p><b>为什么放在读取之后</b>：
+     * 先改名再读，读失败时消息就再也找不回来了；
+     * 先读再改名，读失败时消息仍留在待消费目录，可被再次取出。
+     *
+     * @param messageFile 已读出的消息文件路径
+     * @throws MessageBusException 标记失败时抛出
+     */
+    private void markConsumed(Path messageFile) {
+        Path consumedFile = messageFile.resolveSibling(
+                messageFile.getFileName().toString() + CONSUMED_FILE_SUFFIX);
+        try {
+            Files.move(messageFile, consumedFile, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException exception) {
+            throw new MessageBusException(
+                    "消息总线 " + IMPLEMENTATION_ID + " 标记消息已消费失败: " + messageFile, exception);
+        }
     }
 
     /**

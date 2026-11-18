@@ -55,16 +55,16 @@ class MessageBusDegradationDifferenceTest {
     }
 
     @Test
-    @DisplayName("降级 内存实现不持久化，文件实现持久化 —— 差别由能力声明如实暴露")
-    void durabilityFlagDistinguishesDegradedFromProductionImplementations() {
+    @DisplayName("降级 降级实现不声明持久化，生产实现声明持久化 —— 二者不得自相矛盾")
+    void degradationAndDurabilityFlagsAreConsistentAcrossImplementations() {
         String degradedDurability = durabilityOf(new InMemoryMessageBus());
         String productionDurability = durabilityOf(new FileMessageBus(Path.of("target", "unused")));
 
         assertThat(degradedDurability)
-                .as("内存实现的消息随进程退出而丢失 —— 必须声明不持久化")
+                .as("内存实现的消息随进程退出而丢失 —— 降级实现不得声明持久化")
                 .isEqualTo("false");
         assertThat(productionDurability)
-                .as("文件实现的消息落盘 —— 必须声明持久化")
+                .as("文件实现的消息落盘 —— 生产实现必须声明持久化")
                 .isEqualTo("true");
     }
 
@@ -84,6 +84,25 @@ class MessageBusDegradationDifferenceTest {
         assertThat(received.get(0).samePayload(envelope("跨实例消息")))
                 .as("载荷必须按内容比较")
                 .isTrue();
+    }
+
+    @Test
+    @DisplayName("降级 文件实现取走消息后即消费 —— 换实例也不重复投递")
+    void fileMessageBusConsumesMessagesAfterPolling(@TempDir Path messagesRoot) {
+        MessageBusPort publisher = new FileMessageBus(messagesRoot);
+        publisher.publish(envelope("只应投递一次"));
+
+        MessageBusPort reader = new FileMessageBus(messagesRoot);
+        assertThat(reader.poll(TOPIC, 10, POLL_TIMEOUT))
+                .as("首次订阅必须取到消息")
+                .hasSize(1);
+
+        // 换一个实例再取 —— 模拟「消费后进程重启」。
+        // 消息已被标记为已消费，因此不得再次投递。
+        MessageBusPort readerAfterRestart = new FileMessageBus(messagesRoot);
+        assertThat(readerAfterRestart.poll(TOPIC, 10, POLL_TIMEOUT))
+                .as("已消费的消息不得再次投递 —— 取走即消费")
+                .isEmpty();
     }
 
     @Test

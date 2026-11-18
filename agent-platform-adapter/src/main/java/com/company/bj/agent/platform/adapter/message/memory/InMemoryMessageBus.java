@@ -40,6 +40,10 @@ import java.util.concurrent.ConcurrentMap;
  * 降级实现虽然功能受限，但<b>数据结构损坏</b>不属于「可接受的降级」——
  * 那会让服务在降级期间出现随机的数据丢失，且极难排查。
  *
+ * <p><b>取走即消费</b>：
+ * 订阅以 {@code pollFirst} 取走消息，消息随即离开队列 ——
+ * 后续订阅不会再次取到它。这与端口契约规定的消费语义一致。
+ *
  * <p><b>零第三方依赖</b>：只用 JDK 类型与 spi 契约。
  */
 public final class InMemoryMessageBus implements MessageBusPort {

@@ -145,6 +145,18 @@ class AiGatewayAdapterTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    @DisplayName("网关 重复的提供方标识被拒绝 —— 不静默覆盖")
+    void duplicateProviderIdsAreRejectedLoudly() {
+        List<ModelProviderPort> duplicated = List.of(
+                new WorkingProvider("primary"), new WorkingProvider("primary"));
+
+        assertThatThrownBy(() -> new AiGatewayAdapter(duplicated))
+                .as("重复标识必须大声失败 —— 静默覆盖会让「配置里写了谁」与「实际跑了谁」对不上号")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("primary");
+    }
+
     /**
      * 构造网关测试用的补全请求。
      *

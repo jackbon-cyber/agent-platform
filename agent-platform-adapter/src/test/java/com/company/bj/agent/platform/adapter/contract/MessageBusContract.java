@@ -2,6 +2,7 @@ package com.company.bj.agent.platform.adapter.contract;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.company.bj.agent.platform.spi.message.MessageBusPort;
 import com.company.bj.agent.platform.spi.message.MessageEnvelope;
@@ -44,10 +45,12 @@ import java.util.function.Supplier;
  *
  * <p><b>载荷比较必须用内容比较</b>：
  * {@link MessageEnvelope#payload()} 是 {@code byte[]}，
- * record 的 {@code equals} 对数组走<b>引用比较</b> ——
+ * record 的默认 {@code equals} 对数组走<b>引用比较</b> ——
  * 两个内容相同但数组实例不同的信封不相等。
- * 因此本套件一律用 {@link MessageEnvelope#samePayload(MessageEnvelope)}
- * 与 {@link java.util.Arrays#equals(byte[], byte[])} 比较载荷。
+ * {@link MessageEnvelope} 因此<b>覆盖了 {@code equals} 与 {@code hashCode}</b>，
+ * 改为按内容比较载荷；
+ * 本套件一律用 {@link MessageEnvelope#samePayload(MessageEnvelope)}
+ * 做载荷比较 —— 它是语义更明确的简写，且与覆盖后的 {@code equals} 口径一致。
  *
  * <p><b>本套件不区分「谁是谁」</b>：
  * 断言只依据实现自己声明的 {@link MessageBusPort#capability()}，
@@ -101,7 +104,81 @@ public final class MessageBusContract {
         transactionalPublishNeverThrowsEvenOnNonTransactionalImplementations(busFactory);
         transactionalPublishStillDeliversTheMessage(busFactory);
         degradationStateIsDeclared(busFactory);
+        degradationAndDurabilityMustBeConsistent(busFactory);
+        polledMessagesAreNotReturnedAgain(busFactory);
         publishingWithBlankTopicIsRejected(busFactory);
+    }
+
+    /**
+     * 实现清单中必须同时存在降级实现与非降级实现。
+     *
+     * <p><b>为什么这条断言放在套件里而不是某个实现专属的测试里</b>：
+     * spec 要求「每个端口 SHALL 至少提供一个降级实现」，
+     * 且「降级必须显式可见」。
+     * 若这条检查写死某个实现类名，
+     * 后来新增的实现就不会被纳入 ——
+     * 而「清单里是否真有降级实现」是<b>清单整体</b>的性质，
+     * 只有同时掌握整个清单的运行器才能断言。
+     *
+     * <p><b>为什么不依赖类名</b>：
+     * 「谁是降级实现」完全由 {@link MessageBusPort#capability()} 的
+     * {@link MessageBusPort#DEGRADED} 维度回答 ——
+     * 断言因此只读能力声明，新增实现无需改断言。
+     *
+     * @param implementations 实现清单；不可为空
+     */
+    public static void implementationsMustIncludeBothDegradedAndProduction(
+            List<Implementation> implementations) {
+        assertThat(implementations)
+                .as("实现清单不能为空 —— 否则降级实现的覆盖要求无从校验")
+                .isNotEmpty();
+        List<Implementation> degraded = implementations.stream()
+                .filter(Implementation::declaresDegradation)
+                .toList();
+        List<Implementation> production = implementations.stream()
+                .filter(implementation -> !implementation.declaresDegradation())
+                .toList();
+
+        assertThat(degraded)
+                .as("实现清单中必须至少有一个降级实现 —— "
+                        + "否则依赖不可用时平台将直接失败，降级机制形同虚设")
+                .isNotEmpty();
+        assertThat(production)
+                .as("实现清单中必须至少有一个非降级实现 —— "
+                        + "否则降级与非降级无从区分，能力声明失去判别力")
+                .isNotEmpty();
+    }
+
+    /**
+     * 一条实现清单条目 —— 实现名称与产出干净实例的工厂。
+     *
+     * <p><b>为什么用工厂而非实例</b>：与本套件其余部分一致 ——
+     * 每条断言都要拿到干净实例，避免断言之间互相污染。
+     *
+     * @param name        实现名称；用于断言失败时定位
+     * @param busFactory  产出干净实现实例的工厂
+     */
+    public record Implementation(String name, Supplier<MessageBusPort> busFactory) {
+
+        /**
+         * 读取本实现的降级标记。
+         *
+         * @return 降级标记取值；未声明时返回 {@code null}
+         */
+        public String degradationFlag() {
+            return busFactory.get().capability()
+                    .attribute(MessageBusPort.DEGRADED)
+                    .orElse(null);
+        }
+
+        /**
+         * 判断本实现是否声明自己是降级实现。
+         *
+         * @return 声明为降级实现返回 {@code true}
+         */
+        public boolean declaresDegradation() {
+            return Boolean.parseBoolean(degradationFlag());
+        }
     }
 
     /**
@@ -266,6 +343,66 @@ public final class MessageBusContract {
     }
 
     /**
+     * 降级标记与持久化标记必须<b>互相一致</b>。
+     *
+     * <p><b>为什么这条断言在套件里而不在某个具体实现的测试里</b>：
+     * 「降级实现谎报自己不是降级实现」是能力机制失效的典型形态 ——
+     * 装配期的能力校验、快照里的降级记录、运行期的降级指标
+     * 全部建立在实现<b>如实声明</b>这个前提上。
+     * 若这条检查只写在某个实现的测试类里，
+     * 后来新增的实现（RocketMQ、Kafka……）就不会被它约束 ——
+     * 那正是本套件存在的意义：<b>与实现无关的约束，只能写在与实现无关的套件里</b>。
+     *
+     * <p><b>为什么是交叉校验而不是逐个断言「必须是 false」</b>：
+     * 逐个断言会把套件绑死在「本套件里的实现恰好都是非降级/非持久化」这一事实上，
+     * 新增一个真正的生产实现（持久化且非降级）反而会让套件失败。
+     * 交叉校验只约束<b>两个维度之间不得自相矛盾</b>，
+     * 任何实现都能满足，也都必须满足。
+     *
+     * @param busFactory 实现工厂
+     */
+    public static void degradationAndDurabilityMustBeConsistent(
+            Supplier<MessageBusPort> busFactory) {
+        MessageBusPort bus = busFactory.get();
+        String degraded = bus.capability().attribute(MessageBusPort.DEGRADED).orElse(null);
+        String durable = bus.capability().attribute(MessageBusPort.DURABLE).orElse(null);
+
+        assertThat(degraded).as("降级标记必须被声明").isNotNull();
+        assertThat(durable).as("持久化标记必须被声明").isNotNull();
+        assertThat(Boolean.parseBoolean(degraded) && Boolean.parseBoolean(durable))
+                .as("降级实现不得同时声明持久化 —— "
+                        + "降级意味着能力受限，而声明持久化会让装配期误判其能力等级")
+                .isFalse();
+    }
+
+    /**
+     * 取走的消息不得被再次返回 —— 消费语义是「取走即消费」。
+     *
+     * <p><b>为什么这条断言不可省略</b>：
+     * 「消费型」与「订阅型」是同一端口下两种截然不同的可观察行为。
+     * 若一个实现每次都返回全部消息而另一个取走即消费，
+     * 写成消费循环的调用方在后者上正常终止、在前者上<b>无限循环</b>。
+     * 契约对此保持沉默时，各实现会各自选择 ——
+     * 这类缺口正是「同一组契约测试」要防的。
+     *
+     * @param busFactory 实现工厂
+     */
+    public static void polledMessagesAreNotReturnedAgain(Supplier<MessageBusPort> busFactory) {
+        MessageBusPort bus = busFactory.get();
+        bus.publish(envelope(TOPIC, "consume-once"));
+
+        List<MessageEnvelope> first = bus.poll(TOPIC, 10, POLL_TIMEOUT);
+        List<MessageEnvelope> second = bus.poll(TOPIC, 10, POLL_TIMEOUT);
+
+        assertThat(first)
+                .as("首次订阅必须取到消息")
+                .hasSize(1);
+        assertThat(second)
+                .as("已取走的消息不得被再次返回 —— 契约规定取走即消费")
+                .isEmpty();
+    }
+
+    /**
      * 空主题的消息信封在<b>构造时</b>即被拒绝。
      *
      * <p><b>为什么断言的是「构造被拒」而不是「发布被拒」</b>：
@@ -283,14 +420,13 @@ public final class MessageBusContract {
     public static void publishingWithBlankTopicIsRejected(Supplier<MessageBusPort> busFactory) {
         MessageBusPort bus = busFactory.get();
 
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new MessageEnvelope(
+        assertThatThrownBy(() -> new MessageEnvelope(
                         "  ", TAG, KEY, "payload".getBytes(StandardCharsets.UTF_8),
                         TRACE_ID, TENANT_ID))
                 .as("空主题信封必须在构造时被拒绝 —— 主题是消息路由的唯一依据")
                 .isInstanceOf(IllegalArgumentException.class);
 
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> bus.publish(null))
-                .as("空信封必须被拒绝 —— 不得把 null 塞进消息队列")
+        assertThatThrownBy(() -> bus.publish(null))                .as("空信封必须被拒绝 —— 不得把 null 塞进消息队列")
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

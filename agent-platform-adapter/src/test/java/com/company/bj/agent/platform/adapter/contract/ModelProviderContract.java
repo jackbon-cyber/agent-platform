@@ -8,6 +8,7 @@ import com.company.bj.agent.platform.spi.model.ModelRequest;
 import com.company.bj.agent.platform.spi.model.ModelResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * 模型提供方端口的<b>可复用契约测试套件</b> —— 与具体实现无关。
@@ -27,6 +28,14 @@ import java.util.Map;
  * 而同一组断言要对<b>每个</b>实现各跑一遍。
  * 把断言写成静态方法、由参数化运行器逐个调用，
  * 断言既只写一份，又天然按实现维度重复执行。
+ *
+ * <p><b>为什么传入的是工厂而不是实例</b>：
+ * 每条断言都必须拿到<b>干净</b>的实现 ——
+ * 「重复调用补全应当互不影响」这类断言只有在无残留状态时才成立。
+ * 若多条断言共用一个实例，先前的调用结果会残留到后续断言里，
+ * 使契约结果依赖于断言执行顺序 —— 那不是契约，是巧合。
+ * 传入工厂让每条断言各自产出一个新实例。
+ * <b>本套件与消息总线套件采用同一形态</b>，便于后续实现照此扩展。
  */
 public final class ModelProviderContract {
 
@@ -45,24 +54,26 @@ public final class ModelProviderContract {
     /**
      * 执行全部模型提供方契约断言。
      *
-     * @param provider 被测的模型提供方实现；不可为 {@code null}
+     * @param providerFactory 产出干净实现实例的工厂；不可为 {@code null}
      */
-    public static void verify(ModelProviderPort provider) {
-        assertThat(provider).as("被测实现必须非空").isNotNull();
-        completionYieldsANonEmptyResponse(provider);
-        tokenUsageIsReportedTruthfully(provider);
-        capabilityDeclaresProviderAndStreamingSupport(provider);
-        providerIdIsConsistentWithTheDeclaredCapability(provider);
-        completionWithNullRequestIsRejected(provider);
-        completionWithBlankModelKeyIsRejected(provider);
+    public static void verify(Supplier<ModelProviderPort> providerFactory) {
+        assertThat(providerFactory).as("实现工厂不能为空").isNotNull();
+        completionYieldsANonEmptyResponse(providerFactory);
+        tokenUsageIsReportedTruthfully(providerFactory);
+        capabilityDeclaresProviderAndStreamingSupport(providerFactory);
+        providerIdIsConsistentWithTheDeclaredCapability(providerFactory);
+        completionWithNullRequestIsRejected(providerFactory);
+        completionWithBlankModelKeyIsRejected(providerFactory);
     }
 
     /**
      * 补全返回非空响应，文本与结束原因齐备。
      *
-     * @param provider 被测实现
+     * @param providerFactory 实现工厂
      */
-    public static void completionYieldsANonEmptyResponse(ModelProviderPort provider) {
+    public static void completionYieldsANonEmptyResponse(
+            Supplier<ModelProviderPort> providerFactory) {
+        ModelProviderPort provider = providerFactory.get();
         ModelResponse response = provider.complete(contractRequest());
 
         assertThat(response).isNotNull();
@@ -77,9 +88,11 @@ public final class ModelProviderContract {
     /**
      * token 用量被如实读出，非零时不得被丢弃。
      *
-     * @param provider 被测实现
+     * @param providerFactory 实现工厂
      */
-    public static void tokenUsageIsReportedTruthfully(ModelProviderPort provider) {
+    public static void tokenUsageIsReportedTruthfully(
+            Supplier<ModelProviderPort> providerFactory) {
+        ModelProviderPort provider = providerFactory.get();
         ModelResponse response = provider.complete(contractRequest());
 
         assertThat(response.inputTokens())
@@ -96,9 +109,11 @@ public final class ModelProviderContract {
     /**
      * 能力声明包含提供方标识与流式支持标记。
      *
-     * @param provider 被测实现
+     * @param providerFactory 实现工厂
      */
-    public static void capabilityDeclaresProviderAndStreamingSupport(ModelProviderPort provider) {
+    public static void capabilityDeclaresProviderAndStreamingSupport(
+            Supplier<ModelProviderPort> providerFactory) {
+        ModelProviderPort provider = providerFactory.get();
         String providerName = provider.capability()
                 .attribute(ModelProviderPort.PROVIDER)
                 .orElse(null);
@@ -120,9 +135,11 @@ public final class ModelProviderContract {
     /**
      * 提供方标识非空白且与能力声明一致。
      *
-     * @param provider 被测实现
+     * @param providerFactory 实现工厂
      */
-    public static void providerIdIsConsistentWithTheDeclaredCapability(ModelProviderPort provider) {
+    public static void providerIdIsConsistentWithTheDeclaredCapability(
+            Supplier<ModelProviderPort> providerFactory) {
+        ModelProviderPort provider = providerFactory.get();
         assertThat(provider.id()).isNotBlank();
         assertThat(provider.capability().attribute(ModelProviderPort.PROVIDER))
                 .as("能力声明的提供方标识必须与 id() 一致 —— 不一致会让装配记录失真")
@@ -132,9 +149,11 @@ public final class ModelProviderContract {
     /**
      * 补全空入参被拒绝。
      *
-     * @param provider 被测实现
+     * @param providerFactory 实现工厂
      */
-    public static void completionWithNullRequestIsRejected(ModelProviderPort provider) {
+    public static void completionWithNullRequestIsRejected(
+            Supplier<ModelProviderPort> providerFactory) {
+        ModelProviderPort provider = providerFactory.get();
         assertThatThrownBy(() -> provider.complete(null))
                 .as("空请求必须被拒绝")
                 .isInstanceOf(IllegalArgumentException.class);
@@ -143,9 +162,11 @@ public final class ModelProviderContract {
     /**
      * 补全空模型标识的请求被拒绝。
      *
-     * @param provider 被测实现
+     * @param providerFactory 实现工厂
      */
-    public static void completionWithBlankModelKeyIsRejected(ModelProviderPort provider) {
+    public static void completionWithBlankModelKeyIsRejected(
+            Supplier<ModelProviderPort> providerFactory) {
+        ModelProviderPort provider = providerFactory.get();
         assertThatThrownBy(() -> provider.complete(ModelRequest.of("  ", USER_PROMPT)))
                 .as("空模型标识必须被拒绝")
                 .isInstanceOf(IllegalArgumentException.class);

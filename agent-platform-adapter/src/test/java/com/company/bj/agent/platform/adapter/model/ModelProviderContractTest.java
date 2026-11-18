@@ -87,7 +87,7 @@ class ModelProviderContractTest {
     @DisplayName("契约 全部模型提供方实现通过同一组契约断言")
     void everyImplementationPassesTheSameContract(
             String implementationName, Supplier<ModelProviderPort> providerFactory) {
-        ModelProviderContract.verify(providerFactory.get());
+        ModelProviderContract.verify(providerFactory);
     }
 
     /**

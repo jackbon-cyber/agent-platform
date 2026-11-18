@@ -69,6 +69,15 @@ public final class AiGatewayAdapter implements AiGatewayPort {
             if (provider == null) {
                 throw new IllegalArgumentException("模型提供方清单不得含空元素");
             }
+            // 重复标识必须<b>大声失败</b>而不是静默覆盖 ——
+            // 覆盖会让后一个提供方顶替前一个，
+            // 而降级链里引用的仍是同一个标识，
+            // 于是「配置里写了谁」与「实际跑了谁」对不上号，
+            // 排障时无从下手。实现标识全局唯一是注册表的前提。
+            if (providersById.containsKey(provider.id())) {
+                throw new IllegalArgumentException(
+                        "模型提供方标识重复: " + provider.id() + " —— 实现标识必须全局唯一");
+            }
             providersById.put(provider.id(), provider);
         }
         this.eventRecorder = eventRecorder;

@@ -11,9 +11,11 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
@@ -82,6 +84,9 @@ class MessageBusConcurrencyTest {
         assertThat(received)
                 .as("并发发布的消息不得丢失 —— 文件名序号必须唯一，否则后写覆盖先写")
                 .hasSize(total);
+        assertThat(bus.poll(TOPIC, total, POLL_TIMEOUT))
+                .as("已消费的消息不得再次返回 —— 取走即消费")
+                .isEmpty();
     }
 
     /**
@@ -94,7 +99,16 @@ class MessageBusConcurrencyTest {
         AtomicInteger published = new AtomicInteger();
         CountDownLatch startSignal = new CountDownLatch(1);
         CountDownLatch finishedSignal = new CountDownLatch(PUBLISHER_COUNT);
-        ExecutorService executor = Executors.newFixedThreadPool(PUBLISHER_COUNT);
+        // 显式指定线程数与有界队列 ——
+        // {@code Executors.newFixedThreadPool} 用的是无界队列，
+        // 任务堆积时不会拒绝也不会报错，只会让内存无限增长。
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                PUBLISHER_COUNT,
+                PUBLISHER_COUNT,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(PUBLISHER_COUNT * 2),
+                new ThreadPoolExecutor.AbortPolicy());
         try {
             for (int publisher = 0; publisher < PUBLISHER_COUNT; publisher++) {
                 int publisherId = publisher;

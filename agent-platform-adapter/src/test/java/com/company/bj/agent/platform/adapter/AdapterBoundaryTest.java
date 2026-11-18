@@ -104,6 +104,14 @@ class AdapterBoundaryTest {
             com.company.bj.agent.platform.adapter.mcp.DefaultMcpClientFactory.class,
             com.company.bj.agent.platform.adapter.mcp.McpJsonCodec.class,
             com.company.bj.agent.platform.adapter.mcp.JacksonMcpJsonCodec.class,
+            // Task 3：消息总线与模型层的 adapter 实现 ——
+            // 它们的公开签名同样不得出现框架类型，也不得出现第三方 SDK 类型
+            // （消息中间件客户端 SDK / 模型厂商 SDK）。
+            com.company.bj.agent.platform.adapter.message.memory.InMemoryMessageBus.class,
+            com.company.bj.agent.platform.adapter.message.file.FileMessageBus.class,
+            com.company.bj.agent.platform.adapter.model.fixed.FixedResponseModelProvider.class,
+            com.company.bj.agent.platform.adapter.model.http.HttpModelProvider.class,
+            com.company.bj.agent.platform.adapter.model.gateway.AiGatewayAdapter.class,
             // 框架调用实现 ——
             // 它驱动框架智能体，但公开签名只含平台类型
             // （AgentHandle / 字符串 / InvocationResult），框架类型不出签名。

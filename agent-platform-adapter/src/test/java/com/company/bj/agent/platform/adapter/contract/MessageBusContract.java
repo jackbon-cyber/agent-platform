@@ -1,0 +1,313 @@
+package com.company.bj.agent.platform.adapter.contract;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+
+import com.company.bj.agent.platform.spi.message.MessageBusPort;
+import com.company.bj.agent.platform.spi.message.MessageEnvelope;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
+
+/**
+ * 消息总线端口的<b>可复用契约测试套件</b> —— 与具体实现无关。
+ *
+ * <p><b>本类是断言的单一来源</b>：它把「一个消息总线实现必须满足什么」
+ * 写成一组静态断言方法，由参数化运行器
+ * （{@code MessageBusContractTest}）把各实现逐个喂进来执行。
+ * 这样「同一端口的多个实现通过同一组契约测试」这条 spec 要求
+ * 才是<b>结构性保证</b>而不是口头承诺 ——
+ * 新增实现只需加进参数清单，就自动受全部断言约束，
+ * 不需要复制粘贴任何断言。
+ *
+ * <p><b>为什么断言是静态方法而不是 {@code @Test} 方法</b>：
+ * JUnit 5 的参数化运行器只对 {@code @ParameterizedTest} 生效，
+ * 而同一组断言要对<b>每个</b>实现各跑一遍。
+ * 把断言写成静态方法、由参数化运行器逐个调用，
+ * 断言既只写一份，又天然按实现维度重复执行。
+ *
+ * <p><b>为什么断言写成静态方法</b>：断言方法必须是静态的，
+ * 才能被参数化运行器逐实现调用而无需为每个实现复制一份测试类。
+ *
+ * <p><b>为什么传入的是工厂而不是实例</b>：
+ * 每条断言都必须拿到<b>干净</b>的实现 ——
+ * 「订阅超时返回空列表」这类断言只有在没有残留消息时才成立。
+ * 若多条断言共用一个实例，先前发布的消息会残留到后续断言里，
+ * 使契约结果依赖于断言执行顺序 —— 那不是契约，是巧合。
+ * 传入工厂让每条断言各自产出一个新实例。
+ *
+ * <p><b>为什么断言写在测试侧而不是生产侧</b>：
+ * 契约断言若写在生产代码里，它就成了「实现自己给自己打分」；
+ * 放在测试侧，实现无法绕过 —— 实现只有两个选择：通过断言，或者不通过。
+ *
+ * <p><b>载荷比较必须用内容比较</b>：
+ * {@link MessageEnvelope#payload()} 是 {@code byte[]}，
+ * record 的 {@code equals} 对数组走<b>引用比较</b> ——
+ * 两个内容相同但数组实例不同的信封不相等。
+ * 因此本套件一律用 {@link MessageEnvelope#samePayload(MessageEnvelope)}
+ * 与 {@link java.util.Arrays#equals(byte[], byte[])} 比较载荷。
+ *
+ * <p><b>本套件不区分「谁是谁」</b>：
+ * 断言只依据实现自己声明的 {@link MessageBusPort#capability()}，
+ * 不依据实现类名 —— 因此降级实现与非降级实现可以被同一套断言公平检验，
+ * 而它们的差别由能力声明如实暴露。
+ */
+public final class MessageBusContract {
+
+    /** 契约断言使用的等待时长 —— 短到测试不拖沓，长到足以让实现完成一次落盘。 */
+    public static final Duration POLL_TIMEOUT = Duration.ofSeconds(2);
+
+    /** 契约断言使用的主题标识。 */
+    public static final String TOPIC = "contract.topic";
+
+    /** 契约断言使用的另一主题标识 —— 用于验证主题隔离。 */
+    public static final String OTHER_TOPIC = "contract.other-topic";
+
+    /** 契约断言使用的标签。 */
+    private static final String TAG = "contract-tag";
+
+    /** 契约断言使用的消息键。 */
+    private static final String KEY = "contract-key";
+
+    /** 契约断言使用的追踪标识。 */
+    private static final String TRACE_ID = "contract-trace";
+
+    /** 契约断言使用的租户标识。 */
+    private static final String TENANT_ID = "contract-tenant";
+
+    /**
+     * 私有构造 —— 本类是断言套件，不是可实例化的组件。
+     */
+    private MessageBusContract() {
+    }
+
+    /**
+     * 执行全部消息总线契约断言。
+     *
+     * <p>参数化运行器逐实现调用本方法 ——
+     * 因此「同一组断言」在这里只有一份，任何实现都跑不到例外。
+     *
+     * @param busFactory 产出干净实现实例的工厂；不可为 {@code null}
+     */
+    public static void verify(Supplier<MessageBusPort> busFactory) {
+        assertThat(busFactory).as("实现工厂不能为空").isNotNull();
+        publishedMessageCanBePolledBack(busFactory);
+        pollReturnsEmptyListOnTimeoutInsteadOfBlocking(busFactory);
+        pollNeverReturnsMoreThanTheRequestedMaximum(busFactory);
+        topicsAreIsolatedFromEachOther(busFactory);
+        transactionalCapabilityIsDeclaredTruthfully(busFactory);
+        transactionalPublishNeverThrowsEvenOnNonTransactionalImplementations(busFactory);
+        transactionalPublishStillDeliversTheMessage(busFactory);
+        degradationStateIsDeclared(busFactory);
+        publishingWithBlankTopicIsRejected(busFactory);
+    }
+
+    /**
+     * 发布后订阅能取到消息，字段逐一相等。
+     *
+     * @param busFactory 实现工厂
+     */
+    public static void publishedMessageCanBePolledBack(Supplier<MessageBusPort> busFactory) {
+        MessageBusPort bus = busFactory.get();
+        MessageEnvelope published = envelope(TOPIC, "payload-content");
+
+        bus.publish(published);
+
+        List<MessageEnvelope> received = bus.poll(TOPIC, 10, POLL_TIMEOUT);
+
+        assertThat(received)
+                .as("发布的消息必须能被订阅取回")
+                .hasSize(1);
+        MessageEnvelope actual = received.get(0);
+        assertThat(actual.topic()).isEqualTo(published.topic());
+        assertThat(actual.tag()).isEqualTo(published.tag());
+        assertThat(actual.key()).isEqualTo(published.key());
+        assertThat(actual.traceId()).isEqualTo(published.traceId());
+        assertThat(actual.tenantId()).isEqualTo(published.tenantId());
+        assertThat(actual.samePayload(published))
+                .as("载荷必须按内容比较 —— record 的 equals 对 byte[] 走引用比较")
+                .isTrue();
+    }
+
+    /**
+     * 订阅超时返回空列表而非阻塞。
+     *
+     * @param busFactory 实现工厂
+     */
+    public static void pollReturnsEmptyListOnTimeoutInsteadOfBlocking(
+            Supplier<MessageBusPort> busFactory) {
+        MessageBusPort bus = busFactory.get();
+
+        List<MessageEnvelope> received = bus.poll(TOPIC, 10, Duration.ofMillis(200));
+
+        assertThat(received)
+                .as("超时必须返回空列表 —— 阻塞会让调用方线程被拖住")
+                .isEmpty();
+    }
+
+    /**
+     * 订阅返回条数不超过上限。
+     *
+     * @param busFactory 实现工厂
+     */
+    public static void pollNeverReturnsMoreThanTheRequestedMaximum(
+            Supplier<MessageBusPort> busFactory) {
+        MessageBusPort bus = busFactory.get();
+        bus.publish(envelope(TOPIC, "one"));
+        bus.publish(envelope(TOPIC, "two"));
+        bus.publish(envelope(TOPIC, "three"));
+
+        List<MessageEnvelope> received = bus.poll(TOPIC, 2, POLL_TIMEOUT);
+
+        assertThat(received)
+                .as("返回条数不得超过上限")
+                .hasSizeLessThanOrEqualTo(2);
+    }
+
+    /**
+     * 主题隔离 —— 一个主题的消息不出现在另一个主题的订阅结果里。
+     *
+     * @param busFactory 实现工厂
+     */
+    public static void topicsAreIsolatedFromEachOther(Supplier<MessageBusPort> busFactory) {
+        MessageBusPort bus = busFactory.get();
+        bus.publish(envelope(TOPIC, "only-in-first-topic"));
+
+        List<MessageEnvelope> received = bus.poll(OTHER_TOPIC, 10, POLL_TIMEOUT);
+
+        assertThat(received)
+                .as("另一个主题不得取到本主题的消息")
+                .isEmpty();
+    }
+
+    /**
+     * 事务性能力声明必须存在，且取值可被装配期正确判定。
+     *
+     * <p><b>为什么断言「存在」还不够</b>：漏声明会让装配期能力校验形同虚设；
+     * 谎报（声明支持却按不支持处理，或反之）更糟 ——
+     * 那会让装配期校验「通过了」却与运行期行为相反。
+     * 本断言只检查<b>声明本身存在且取值合法</b>；
+     * 「声明为 true 的实现必须真的提供事务语义」由实现自身的测试覆盖。
+     *
+     * @param busFactory 实现工厂
+     */
+    public static void transactionalCapabilityIsDeclaredTruthfully(
+            Supplier<MessageBusPort> busFactory) {
+        MessageBusPort bus = busFactory.get();
+        String declared = bus.capability()
+                .attribute(MessageBusPort.TRANSACTIONAL)
+                .orElse(null);
+
+        assertThat(declared)
+                .as("事务性能力必须被声明 —— 漏声明会让装配期能力校验形同虚设")
+                .isNotNull();
+        assertThat(declared)
+                .as("事务性能力的取值必须是 true 或 false —— 其他取值无法被装配期正确判定")
+                .isIn("true", "false");
+    }
+
+    /**
+     * 事务性发布在不支持事务的实现上不抛异常，且本地提交回调被执行。
+     *
+     * @param busFactory 实现工厂
+     */
+    public static void transactionalPublishNeverThrowsEvenOnNonTransactionalImplementations(
+            Supplier<MessageBusPort> busFactory) {
+        MessageBusPort bus = busFactory.get();
+        List<String> commitTrail = new ArrayList<>();
+
+        assertThatCode(() -> bus.publishTransactional(
+                        envelope(TOPIC, "transactional-payload"), () -> commitTrail.add("committed")))
+                .as("不支持事务的实现不得抛异常 —— 降级路径必须让服务继续可用")
+                .doesNotThrowAnyException();
+
+        assertThat(commitTrail)
+                .as("本地提交回调必须被执行 —— 降级为本地提交语义时不得跳过")
+                .containsExactly("committed");
+    }
+
+    /**
+     * 事务性发布后消息可被订阅取回。
+     *
+     * @param busFactory 实现工厂
+     */
+    public static void transactionalPublishStillDeliversTheMessage(
+            Supplier<MessageBusPort> busFactory) {
+        MessageBusPort bus = busFactory.get();
+
+        bus.publishTransactional(envelope(TOPIC, "delivered"), () -> { });
+
+        List<MessageEnvelope> received = bus.poll(TOPIC, 10, POLL_TIMEOUT);
+
+        assertThat(received)
+                .as("事务性发布降级后消息仍必须送达 —— 否则本地提交语义无意义")
+                .hasSize(1);
+    }
+
+    /**
+     * 降级标记必须被声明，使降级事实可被运行期识别。
+     *
+     * @param busFactory 实现工厂
+     */
+    public static void degradationStateIsDeclared(Supplier<MessageBusPort> busFactory) {
+        MessageBusPort bus = busFactory.get();
+        String degraded = bus.capability()
+                .attribute(MessageBusPort.DEGRADED)
+                .orElse(null);
+
+        assertThat(degraded)
+                .as("降级标记必须被声明 —— 否则降级事实无法与实现类名脱钩")
+                .isNotNull();
+        assertThat(degraded)
+                .as("降级标记的取值必须是 true 或 false")
+                .isIn("true", "false");
+    }
+
+    /**
+     * 空主题的消息信封在<b>构造时</b>即被拒绝。
+     *
+     * <p><b>为什么断言的是「构造被拒」而不是「发布被拒」</b>：
+     * 空主题的消息在到达总线之前就已经是无效的 ——
+     * 主题是消息路由的唯一依据，空主题的消息投出去也无处可去。
+     * 因此正确的失败点是<b>更早</b>的「构造信封」，
+     * 而不是「调用发布」——
+     * 让错误尽可能靠近病因，是本仓库一贯的取舍。
+     *
+     * <p>本断言同时覆盖「总线拒绝空信封」——
+     * 那是被 {@code publish(null)} 这类调用触发的另一条路径。
+     *
+     * @param busFactory 实现工厂
+     */
+    public static void publishingWithBlankTopicIsRejected(Supplier<MessageBusPort> busFactory) {
+        MessageBusPort bus = busFactory.get();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new MessageEnvelope(
+                        "  ", TAG, KEY, "payload".getBytes(StandardCharsets.UTF_8),
+                        TRACE_ID, TENANT_ID))
+                .as("空主题信封必须在构造时被拒绝 —— 主题是消息路由的唯一依据")
+                .isInstanceOf(IllegalArgumentException.class);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> bus.publish(null))
+                .as("空信封必须被拒绝 —— 不得把 null 塞进消息队列")
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /**
+     * 构造一条契约测试用的消息信封。
+     *
+     * @param topic   主题标识
+     * @param payload 载荷文本
+     * @return 消息信封
+     */
+    public static MessageEnvelope envelope(String topic, String payload) {
+        return new MessageEnvelope(
+                topic,
+                TAG,
+                KEY,
+                payload.getBytes(StandardCharsets.UTF_8),
+                TRACE_ID,
+                TENANT_ID);
+    }
+}

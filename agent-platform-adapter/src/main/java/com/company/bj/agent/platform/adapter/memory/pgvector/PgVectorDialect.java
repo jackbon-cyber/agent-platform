@@ -39,23 +39,49 @@ final class PgVectorDialect implements PgVectorSqlDialect {
 
     @Override
     public String vectorPresencePredicate(String columnExpression, String boundExpression) {
-        // PostgreSQL 里非零数值即为真 —— 生产 SQL 原本就用距离表达式本身充当布尔谓词。
-        // 这里逐字保持原样（`embedding <=> ?`），确保抽接缝<b>不改变生产 SQL</b>。
-        return columnExpression + " <=> " + boundExpression;
+        // 「向量存在」用 IS NOT NULL 表达 —— 这是真正的布尔谓词。
+        //
+        // 【修复记录】此前这里返回的是距离表达式本身（`embedding <=> ?`），
+        // 理由是「PostgreSQL 里非零数值即为真」。
+        // 该推理只覆盖了「值为真」这一半，却忽略了「类型」这一半：
+        // PostgreSQL 的 WHERE 只接受 boolean，`<=>` 返回的是 double precision，
+        // 于是数据库报 `argument of WHERE must be type boolean, not type double precision`。
+        // 该缺陷一直存在，只是因为集成测试在本机从未真正执行过而未被发现。
+        return columnExpression + " IS NOT NULL";
     }
 
     /**
-     * 生产谓词 {@code embedding <=> ?} 含一个占位符 —— 消费一个绑定参数。
+     * 生产谓词 {@code embedding IS NOT NULL} <b>不含</b>占位符 —— 不消费绑定参数。
      *
-     * @return 恒为 {@code true}
+     * @return 恒为 {@code false}
      */
     @Override
     public boolean vectorPresencePredicateConsumesParameter() {
-        return true;
+        return false;
     }
 
     @Override
     public String arrayElementTypeName() {
         return "float4";
+    }
+
+    /**
+     * 把绑定的 {@code real[]} 显式转成 {@code vector}。
+     *
+     * <p>JDBC 只能把向量绑定成 {@code float4[]}（即 PostgreSQL 的 {@code real[]}），
+     * 而 pgvector 的 {@code <=>} 算子只接受 {@code vector}，二者之间没有隐式转换。
+     *
+     * @param boundExpression 绑定参数的表达式
+     * @return {@code ?::vector} 形式的类型转换
+     */
+    @Override
+    public String vectorDistanceParameterCast(String boundExpression) {
+        return boundExpression + "::vector";
+    }
+
+    @Override
+    public String vectorPresenceParameterCast(String boundExpression) {
+        // 布尔谓词位置不出现绑定参数 —— 无需转换。
+        return "";
     }
 }

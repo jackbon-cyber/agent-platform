@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  测试日志配置。
+
+  <b>为什么需要它</b>：Testcontainers 的 Docker 探测日志走 SLF4J，
+  没有 provider 时这些诊断信息全部被吞掉，只剩一句
+  「Could not find a valid Docker environment」——
+  这条消息让人无法区分「本机没装 Docker」与「Docker 在跑但 API 版本对不上」。
+
+  <b>为什么默认只开 INFO</b>：docker-java 的 DEBUG 日志会把整个 HTTP 报文
+  （含容器镜像元数据）打进测试输出，淹没真正的断言结果。
+  需要深挖时把对应 logger 调成 DEBUG 即可。
+-->
+<configuration>
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level %logger{40} - %msg%n</pattern>
+        </encoder>
+    </appender>
+    <logger name="org.testcontainers" level="INFO" />
+    <logger name="com.github.dockerjava" level="INFO" />
+    <logger name="org.testcontainers.shaded" level="INFO" />
+    <root level="INFO">
+        <appender-ref ref="STDOUT" />
+    </root>
+</configuration>

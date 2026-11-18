@@ -288,7 +288,16 @@ public final class PgVectorLongTermStore implements com.company.bj.agent.platfor
         MemoryScope scope = scopeResolver.currentScope();
 
         // 作用域过滤写死在 SQL 里（R-T5-1）—— 调用方无从绕过。
-        String distance = dialect.cosineDistance("embedding", "?");
+        //
+        // 【修复记录】距离表达式与谓词表达式此前是同一个绑定参数（`?`），
+        // 而布尔谓词位置上需要的是「向量存在」这一事实 ——
+        // 用距离表达式（返回数值）冒充布尔谓词会被 PostgreSQL 拒绝
+        // （`argument of WHERE must be type boolean, not type double precision`）。
+        // 现在谓词是 `embedding IS NOT NULL`（不含占位符），
+        // 距离表达式里的绑定参数则显式转成 vector（`?::vector`），
+        // 否则数据库报 `operator does not exist: vector <=> real[]`。
+        String distance = dialect.cosineDistance(
+                "embedding", dialect.vectorDistanceParameterCast("?"));
         String presence = dialect.vectorPresencePredicate("embedding", "?");
         String sql = "SELECT id, tenant_id, owner_key, content, weight, created_at"
                 + " FROM " + dialect.tableName()

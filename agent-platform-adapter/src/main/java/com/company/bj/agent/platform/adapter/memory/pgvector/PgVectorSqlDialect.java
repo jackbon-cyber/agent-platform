@@ -82,4 +82,41 @@ interface PgVectorSqlDialect {
      * @return JDBC 数组元素类型名
      */
     String arrayElementTypeName();
+
+    /**
+     * 返回「绑定参数表达式」在<b>距离算子</b>位置上所需的类型转换。
+     *
+     * <p><b>为什么必须有这一层</b>：JDBC 把 {@code float4[]} 绑定成
+     * PostgreSQL 的 {@code real[]}，而 pgvector 的 {@code <=>} 算子只接受
+     * {@code vector} —— 二者之间<b>不存在</b>隐式转换。
+     * 不加显式转换时数据库报的是
+     * {@code operator does not exist: vector <=> real[]}，
+     * 这条错误完全看不出「参数类型不对」。
+     *
+     * <p>实测（PostgreSQL 16 + pgvector，Docker 29）：
+     * {@code '{1,2,3}'::real[] <=> '[1,2,3]'::vector} 报
+     * {@code operator does not exist: real[] <=> vector}；
+     * 而 {@code '{1,2,3}'::real[]::vector <=> '[1,2,3]'::vector} 正常返回距离值。
+     *
+     * <p>H2 方言返回空串 —— H2 的向量列就是 {@code REAL ARRAY}，
+     * 距离函数直接接收数组，不需要任何转换。
+     *
+     * @return 施加在绑定参数表达式上的类型转换；不需要转换时返回空串
+     */
+    String vectorDistanceParameterCast(String boundExpression);
+
+    /**
+     * 返回「绑定参数表达式」在<b>布尔谓词</b>位置上所需的类型转换。
+     *
+     * <p><b>为什么与 {@link #vectorDistanceParameterCast} 分开</b>：
+     * 布尔谓词位置上需要的不是距离算子，而是「向量存在」这一事实 ——
+     * 生产方言用 {@code IS NOT NULL} 表达，绑定参数在此处<b>根本不出现</b>。
+     * 若复用距离表达式，PostgreSQL 会报
+     * {@code argument of WHERE must be type boolean, not type double precision} ——
+     * 因为 {@code <=>} 返回的是距离（数值），不是布尔值。
+     *
+     * @param boundExpression 绑定参数的表达式
+     * @return 施加在绑定参数表达式上的类型转换；不需要转换时返回空串
+     */
+    String vectorPresenceParameterCast(String boundExpression);
 }

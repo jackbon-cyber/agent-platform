@@ -14,6 +14,34 @@ class SpiPurityTest {
     private static final Path CLASSES_ROOT = Path.of("target", "classes");
     private static final String FORBIDDEN_PACKAGE = "io/agentscope";
 
+    /**
+     * 被禁的包前缀全集 —— 框架与厂商类型不得出现在 spi 的编译产物里。
+     *
+     * <p><b>为什么不止封杀智能体框架</b>：
+     * 「spi 是零技术栈契约」是全部端口可插拔的前提 ——
+     * 契约签名里一旦出现某个框架的类型，
+     * 换框架就得改契约，进而改所有实现与所有调用方。
+     * 智能体框架只是其中最容易混入的一种；
+     * Spring、Jackson、数据库与中间件客户端同理。
+     *
+     * <p><b>为什么用字节码扫描而不是依赖封杀</b>：
+     * 依赖封杀管的是「spi 能否依赖某制品」，
+     * 而约束管的是「spi 的<b>类型签名</b>里有没有该制品的类型」——
+     * 两件事不等价。被禁依赖完全可能经<b>传递</b>引入
+     * （如同级 spec 模块带来的 jackson），
+     * 此时依赖封杀会误伤，而契约其实干干净净。
+     * 字节码扫描才是该约束的准确对应物。
+     */
+    private static final List<String> FORBIDDEN_PACKAGES = List.of(
+            FORBIDDEN_PACKAGE,
+            "org/springframework",
+            "com/fasterxml/jackson",
+            "org/apache/rocketmq",
+            "org/apache/kafka",
+            "org/postgresql",
+            "com/baomidou",
+            "org/apache/ibatis");
+
     @Test
     void spiClassesMustNotReferenceAgentScopeFramework() throws IOException {
         assertThat(CLASSES_ROOT)
@@ -37,14 +65,14 @@ class SpiPurityTest {
                 .toList();
 
         assertThat(offendingClasses)
-                .as("SPI classes must not reference %s", FORBIDDEN_PACKAGE)
+                .as("SPI classes must not reference %s", FORBIDDEN_PACKAGES)
                 .isEmpty();
     }
 
     private static boolean containsForbiddenPackage(Path classFile) {
         try {
-            return new String(Files.readAllBytes(classFile), java.nio.charset.StandardCharsets.ISO_8859_1)
-                    .contains(FORBIDDEN_PACKAGE);
+            String content = new String(Files.readAllBytes(classFile), java.nio.charset.StandardCharsets.ISO_8859_1);
+            return FORBIDDEN_PACKAGES.stream().anyMatch(content::contains);
         } catch (IOException exception) {
             throw new AssertionError("Failed to inspect compiled class: " + classFile, exception);
         }
@@ -235,6 +263,91 @@ class SpiPurityTest {
 
         assertThat(violations)
                 .as("知识与沙箱契约不得提供返回 Object 的擦除访问器")
+                .isEmpty();
+    }
+
+    /**
+     * 端口契约必须存在于 SPI 层。
+     *
+     * <p>端口是「换实现不改调用方」这条承诺的载体 ——
+     * 契约一旦不在 SPI，core 的装配层就无法只依赖 SPI 完成端口解析，
+     * 平台的路由能力也就绑死在了某一批实现上。
+     */
+    @Test
+    void portContractsLiveInTheSpiLayer() {
+        assertThat(com.company.bj.agent.platform.spi.port.PortRegistry.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.port.PortDescriptor.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.port.PortImplementationDescriptor.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.port.PortCapability.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.port.PortResolution.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+    }
+
+    /**
+     * 端口契约的签名里不得出现任何技术栈类型。
+     *
+     * <p><b>为什么这条对端口尤其致命</b>：
+     * 端口契约的<b>全部价值</b>就是「调用方只看契约」——
+     * 一旦契约签名里出现某个厂商的客户端类型，
+     * 调用方就等于间接依赖了那个厂商，
+     * 「换一个实现不换调用方」当场变成空话，
+     * 而且这种失效在编译期不会报错，只在换厂商那天炸。
+     */
+    @Test
+    void portContractsMustNotExposeTechnologyStackTypes() {
+        List<Class<?>> contracts = List.of(
+                com.company.bj.agent.platform.spi.port.PortRegistry.class,
+                com.company.bj.agent.platform.spi.port.PortDescriptor.class,
+                com.company.bj.agent.platform.spi.port.PortImplementationDescriptor.class,
+                com.company.bj.agent.platform.spi.port.PortCapability.class,
+                com.company.bj.agent.platform.spi.port.PortResolution.class,
+                com.company.bj.agent.platform.spi.port.PortResolutionException.class,
+                com.company.bj.agent.platform.spi.message.MessageBusPort.class,
+                com.company.bj.agent.platform.spi.message.MessageEnvelope.class,
+                com.company.bj.agent.platform.spi.model.ModelProviderPort.class,
+                com.company.bj.agent.platform.spi.model.ModelRequest.class,
+                com.company.bj.agent.platform.spi.model.ModelResponse.class,
+                com.company.bj.agent.platform.spi.model.AiGatewayPort.class);
+
+        assertNoTechnologyStackTypes(contracts, "端口契约");
+    }
+
+    /**
+     * 端口契约不得提供返回 {@code Object} 的擦除访问器。
+     */
+    @Test
+    void portContractsMustNotExposeErasureAccessors() {
+        List<Class<?>> contracts = List.of(
+                com.company.bj.agent.platform.spi.port.PortRegistry.class,
+                com.company.bj.agent.platform.spi.port.PortDescriptor.class,
+                com.company.bj.agent.platform.spi.port.PortImplementationDescriptor.class,
+                com.company.bj.agent.platform.spi.port.PortCapability.class,
+                com.company.bj.agent.platform.spi.port.PortResolution.class,
+                com.company.bj.agent.platform.spi.message.MessageBusPort.class,
+                com.company.bj.agent.platform.spi.message.MessageEnvelope.class,
+                com.company.bj.agent.platform.spi.model.ModelProviderPort.class,
+                com.company.bj.agent.platform.spi.model.ModelRequest.class,
+                com.company.bj.agent.platform.spi.model.ModelResponse.class,
+                com.company.bj.agent.platform.spi.model.AiGatewayPort.class);
+
+        List<String> violations = new java.util.ArrayList<>();
+        for (Class<?> contract : contracts) {
+            for (java.lang.reflect.Method method : contract.getDeclaredMethods()) {
+                if (!java.lang.reflect.Modifier.isPublic(method.getModifiers())) {
+                    continue;
+                }
+                if (method.getReturnType() == Object.class) {
+                    violations.add(contract.getSimpleName() + "." + method.getName() + "()");
+                }
+            }
+        }
+
+        assertThat(violations)
+                .as("端口契约不得提供返回 Object 的擦除访问器")
                 .isEmpty();
     }
 

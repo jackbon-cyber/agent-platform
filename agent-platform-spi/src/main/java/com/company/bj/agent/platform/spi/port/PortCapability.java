@@ -1,6 +1,7 @@
 package com.company.bj.agent.platform.spi.port;
 
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 端口能力描述 —— 实现方<b>声明</b>自己具备哪些维度。
@@ -36,22 +37,34 @@ public record PortCapability(Map<String, String> attributes) {
      * <p><b>为什么冻结</b>：能力维度会被写进装配快照；
      * 若属性映射可变，运行期的一次误改就能让快照与实际装配结果不一致。
      *
-     * @throws IllegalArgumentException 属性映射含空键或空值时抛出
+     * <p><b>为什么先校验再冻结</b>：{@link Map#copyOf(Map)} 遇到空键或空值
+     * 会抛 {@link NullPointerException}，那是一条难以定位的诊断 ——
+     * 而能力维度正是装配期「所需维度 vs 实现声明维度」的比对依据，
+     * 维度键名写错/null 掉必须以<b>可定位</b>的
+     * {@link IllegalArgumentException} 暴露，不能退化成 NPE。
+     *
+     * @throws IllegalArgumentException 属性映射含空键、空值或空白键时抛出
      */
     public PortCapability {
-        attributes = attributes == null ? Map.of() : Map.copyOf(attributes);
-        for (Map.Entry<String, String> entry : attributes.entrySet()) {
-            if (entry.getKey() == null || entry.getKey().isBlank()) {
-                throw new IllegalArgumentException("能力维度键名不能为空");
-            }
-            if (entry.getValue() == null) {
-                throw new IllegalArgumentException("能力维度取值不能为空: " + entry.getKey());
+        if (attributes != null) {
+            for (Map.Entry<String, String> entry : attributes.entrySet()) {
+                if (entry.getKey() == null || entry.getKey().isBlank()) {
+                    throw new IllegalArgumentException("能力维度键名不能为空");
+                }
+                if (entry.getValue() == null) {
+                    throw new IllegalArgumentException("能力维度取值不能为空: " + entry.getKey());
+                }
             }
         }
+        attributes = attributes == null ? Map.of() : Map.copyOf(attributes);
     }
 
     /**
      * 构造一份带单个能力维度的端口能力。
+     *
+     * <p><b>为什么显式校验</b>：{@link Map#of(Object, Object)} 遇空键或空值抛
+     * {@link NullPointerException}；维度键名写错是<b>配置错误</b>，
+     * 应当以可定位的 {@link IllegalArgumentException} 暴露。
      *
      * @param key   维度键名；不可为空白
      * @param value 维度取值；不可为 {@code null}
@@ -59,6 +72,12 @@ public record PortCapability(Map<String, String> attributes) {
      * @throws IllegalArgumentException 参数非法时抛出
      */
     public static PortCapability of(String key, String value) {
+        if (key == null || key.isBlank()) {
+            throw new IllegalArgumentException("能力维度键名不能为空");
+        }
+        if (value == null) {
+            throw new IllegalArgumentException("能力维度取值不能为空: " + key);
+        }
         return new PortCapability(Map.of(key, value));
     }
 
@@ -77,11 +96,11 @@ public record PortCapability(Map<String, String> attributes) {
      * @param key 维度键名
      * @return 维度取值；未声明该维度时返回空
      */
-    public java.util.Optional<String> attribute(String key) {
+    public Optional<String> attribute(String key) {
         if (key == null) {
-            return java.util.Optional.empty();
+            return Optional.empty();
         }
-        return java.util.Optional.ofNullable(attributes.get(key));
+        return Optional.ofNullable(attributes.get(key));
     }
 
     /**

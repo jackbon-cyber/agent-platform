@@ -203,6 +203,18 @@ class SpiPurityTest {
                 .startsWith("com.company.bj.agent.platform.spi.");
         assertThat(com.company.bj.agent.platform.spi.knowledge.KnowledgeDocument.class.getName())
                 .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.knowledge.KnowledgeRetrieverPort.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.knowledge.KnowledgeIndexerPort.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.knowledge.RetrievalQuery.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.knowledge.RetrievalHit.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.knowledge.IndexingResult.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.memory.SemanticMemoryStorePort.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
         assertThat(com.company.bj.agent.platform.spi.sandbox.SandboxBackend.class.getName())
                 .startsWith("com.company.bj.agent.platform.spi.");
         assertThat(com.company.bj.agent.platform.spi.sandbox.SandboxPolicy.class.getName())
@@ -224,6 +236,15 @@ class SpiPurityTest {
                 com.company.bj.agent.platform.spi.knowledge.KnowledgeProvider.class,
                 com.company.bj.agent.platform.spi.knowledge.KnowledgeDocument.class,
                 com.company.bj.agent.platform.spi.knowledge.InMemoryKnowledgeProvider.class,
+                // 向量 / 结构化检索端口 —— 与既有文档级 provider 并列的第二种知识供给方式。
+                com.company.bj.agent.platform.spi.knowledge.KnowledgeRetrieverPort.class,
+                com.company.bj.agent.platform.spi.knowledge.KnowledgeIndexerPort.class,
+                com.company.bj.agent.platform.spi.knowledge.RetrievalQuery.class,
+                com.company.bj.agent.platform.spi.knowledge.RetrievalHit.class,
+                com.company.bj.agent.platform.spi.knowledge.RetrievalMode.class,
+                com.company.bj.agent.platform.spi.knowledge.IndexingResult.class,
+                // 语义记忆端口 —— 与既有通用长期记忆端口并列。
+                com.company.bj.agent.platform.spi.memory.SemanticMemoryStorePort.class,
                 com.company.bj.agent.platform.spi.sandbox.SandboxBackend.class,
                 com.company.bj.agent.platform.spi.sandbox.SandboxPolicy.class,
                 com.company.bj.agent.platform.spi.sandbox.SandboxIsolationKey.class,

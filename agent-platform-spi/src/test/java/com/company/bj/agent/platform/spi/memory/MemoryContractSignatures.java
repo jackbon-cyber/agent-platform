@@ -37,6 +37,22 @@ final class MemoryContractSignatures {
     }
 
     /**
+     * 视作「作用域过滤参数」的参数名集合。
+     *
+     * <p><b>为什么暴露出来</b>：
+     * {@link #assertNoScopeParameters(Class)} 只检查<b>直接声明</b>的方法，
+     * 看不到继承来的 ——
+     * 而继承同样是「这个接口的签名」的一部分。
+     * 继承链的检查需要复用同一份判据，
+     * 否则两处各写一份名单，名单漂移就等于守护失效。
+     *
+     * @return 参数名集合（全小写）
+     */
+    static Set<String> scopeParameterNames() {
+        return SCOPE_PARAMETER_NAMES;
+    }
+
+    /**
      * 断言契约的任一方法都不接受作用域过滤参数。
      *
      * @param contract 待检查的契约类型

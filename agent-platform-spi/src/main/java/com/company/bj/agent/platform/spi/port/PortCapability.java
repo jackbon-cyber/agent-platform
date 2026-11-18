@@ -32,6 +32,25 @@ public record PortCapability(Map<String, String> attributes) {
     public static final String VECTOR_DIMENSION = "vectorDimension";
 
     /**
+     * 降级标记键名 —— 实现声明自己是否为降级实现时使用。
+     *
+     * <p><b>为什么它是平台级的单一常量，而不是各端口各写一个</b>：
+     * spec 要求「装配快照 SHALL 记录哪些端口使用了降级实现及降级原因」，
+     * 而降级快照与降级指标都是<b>跨端口</b>的 ——
+     * 若每个端口自带一个 {@code DEGRADED} 常量，
+     * 各端口的键名就可能漂移（{@code degraded} / {@code isDegraded} / {@code fallback}），
+     * 于是「这个实现是不是降级的」这件事<b>没有统一判据</b>：
+     * 装配期与运行期各写一份判断，一处认、一处不认，
+     * 降级事实就在快照里被漏记。
+     *
+     * <p>取值约定：{@code "true"} 表示降级实现，{@code "false"} 表示非降级实现。
+     * 实现<b>必须</b>显式声明这个维度 ——
+     * 未声明时平台无法区分「非降级」与「忘了声明」，
+     * 而这两者的处置方式恰恰相反。
+     */
+    public static final String DEGRADED = "degraded";
+
+    /**
      * 规范化构造：属性映射缺省时补齐为空映射，并冻结为不可变。
      *
      * <p><b>为什么冻结</b>：能力维度会被写进装配快照；

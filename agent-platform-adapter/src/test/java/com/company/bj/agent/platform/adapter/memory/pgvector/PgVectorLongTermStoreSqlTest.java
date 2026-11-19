@@ -166,7 +166,41 @@ class PgVectorLongTermStoreSqlTest {
     }
 
     @Test
-    @DisplayName("5.2 抽接缝不得改变生产 SQL —— pgvector 方言产出的语句与原实现逐字一致")
+    @DisplayName("5.2 检索 SQL 的布尔谓词必须是真正的布尔表达式")
+    void searchSqlUsesABooleanPredicateNotADistanceValue() {
+        Captured captured = new Captured();
+        PgVectorLongTermStore store = newStore(captured, new MutableScopeResolver("tenant-1", "alice"));
+
+        store.search("记忆", 5);
+
+        String sql = captured.statements.get(0);
+        // 【修复记录】此前谓词是 `AND embedding <=> ?` —— 距离算子返回 double precision，
+        // 而 PostgreSQL 的 WHERE 只接受 boolean，数据库报
+        // `argument of WHERE must be type boolean, not type double precision`。
+        // 该缺陷因集成测试从未真正执行而长期未被发现。
+        assertThat(sql)
+                .as("WHERE 里的谓词必须是布尔表达式，不能用距离算子冒充")
+                .contains("embedding IS NOT NULL")
+                .doesNotContain("AND embedding <=>");
+    }
+
+    @Test
+    @DisplayName("5.2 检索 SQL 的向量绑定参数必须显式转成 vector")
+    void searchSqlCastsTheVectorBindingToVectorType() {
+        Captured captured = new Captured();
+        PgVectorLongTermStore store = newStore(captured, new MutableScopeResolver("tenant-1", "alice"));
+
+        store.search("记忆", 5);
+
+        // 【修复记录】JDBC 把向量绑定成 real[]，而 pgvector 的 <=> 算子只接受 vector，
+        // 二者之间没有隐式转换，数据库报 `operator does not exist: vector <=> real[]`。
+        assertThat(captured.statements.get(0))
+                .as("距离算子里的绑定参数必须显式转成 vector")
+                .contains("?::vector");
+    }
+
+    @Test
+    @DisplayName("5.2 抽接缝不得改变生产 SQL 的作用域过滤与语义结构")
     void productionSqlIsUnchangedByTheDialectSeam() {
         Captured captured = new Captured();
         PgVectorLongTermStore store = newStore(captured, new MutableScopeResolver("tenant-1", "alice"));
@@ -174,12 +208,12 @@ class PgVectorLongTermStoreSqlTest {
         store.search("记忆", 5);
 
         assertThat(captured.statements.get(0))
-                .as("生产检索语句必须逐字保持原样 —— 抽接缝是为了可测性，不是为了改行为")
+                .as("生产检索语句的语义结构必须保持 —— 抽接缝是为了可测性，不是为了改语义")
                 .isEqualTo("SELECT id, tenant_id, owner_key, content, weight, created_at"
                         + " FROM " + PgVectorLongTermStore.TABLE_NAME
                         + " WHERE tenant_id = ? AND owner_key = ? AND forgotten = FALSE"
-                        + " AND embedding <=> ?"
-                        + " ORDER BY embedding <=> ?"
+                        + " AND embedding IS NOT NULL"
+                        + " ORDER BY embedding <=> ?::vector"
                         + " LIMIT ?");
     }
 

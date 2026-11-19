@@ -25,6 +25,7 @@ import com.company.bj.agent.platform.spec.CapabilitySpec;
 import com.company.bj.agent.platform.spec.Metadata;
 import com.company.bj.agent.platform.spec.ModelSpec;
 import com.company.bj.agent.platform.spec.SessionPolicy;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -134,15 +135,58 @@ class DefaultCapabilityWiringTest {
     }
 
     @Test
-    @DisplayName("默认探测在 docker 存在但 daemon 不可达时不得选中容器化后端")
-    void defaultProbeMustNotSelectTheContainerBackendWhenTheDaemonIsUnreachable() {
+    @DisplayName("默认探测的结论必须与 docker daemon 的真实可达性一致")
+    void defaultProbeMustAgreeWithTheRealDockerDaemonReachability() {
         DefaultCapabilityWiring.SandboxBackendSelection selection =
                 DefaultCapabilityWiring.selectSandboxBackend();
+
+        if (dockerDaemonIsReachable()) {
+            // daemon 真的可达 —— 探测必须选中容器化后端。
+            // 【修复记录】本用例此前无条件断言「不得选中 container」，
+            // 那是把「本机 daemon 未启动」当成了恒定前提。
+            // Docker 一旦真的启动，探测选出 container 是<b>正确</b>行为，
+            // 断言却仍然要求它不是 container —— 用例与实现的契约在环境变化后失配。
+            assertThat(selection.backendId())
+                    .as("docker daemon 真实可达时，探测必须选中容器化后端 —— "
+                            + "否则真实可用���后端会被白白丢弃")
+                    .isEqualTo("container");
+            assertThat(selection.available()).isTrue();
+            return;
+        }
 
         assertThat(selection.backendId())
                 .as("docker 可执行文件存在但 daemon 不可达时，"
                         + "不得声称容器化后端可用 —— 那会让失败推迟到真实业务处理中")
                 .isNotEqualTo("container");
+    }
+
+    /**
+     * 判断 docker daemon 是否真的可达。
+     *
+     * <p><b>为什么自己探测而不用生产探测</b>：本用例要断言的正是
+     * 「生产探测的结论 == 真实环境的状态」。若用生产探测本身作为事实来源，
+     * 等于拿被测对象证明自己，断言恒真、失去意义。
+     *
+     * @return daemon 可达时返回 {@code true}
+     */
+    private static boolean dockerDaemonIsReachable() {
+        try {
+            Process process = new ProcessBuilder("docker", "version", "--format", "{{.Server.Version}}")
+                    .redirectErrorStream(true)
+                    .start();
+            boolean finished = process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                return false;
+            }
+            return process.exitValue() == 0;
+        } catch (IOException exception) {
+            // docker 可执行文件不存在 —— daemon 必然不可达。
+            return false;
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     @Test

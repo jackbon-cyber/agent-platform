@@ -96,4 +96,26 @@ final class H2Dialect implements PgVectorSqlDialect {
     public String arrayElementTypeName() {
         return "REAL";
     }
+
+    /**
+     * H2 的向量列就是 {@code REAL ARRAY} —— 距离函数直接接收数组，不需要类型转换。
+     *
+     * @param boundExpression 绑定参数的表达式
+     * @return 原样返回绑定参数表达式（不施加任何转换）
+     */
+    @Override
+    public String vectorDistanceParameterCast(String boundExpression) {
+        return boundExpression;
+    }
+
+    /**
+     * H2 的布尔谓词 {@code embedding IS NOT NULL} 不出现绑定参数 —— 无需转换。
+     *
+     * @param boundExpression 绑定参数的表达式
+     * @return 空串（不施加任何转换）
+     */
+    @Override
+    public String vectorPresenceParameterCast(String boundExpression) {
+        return "";
+    }
 }

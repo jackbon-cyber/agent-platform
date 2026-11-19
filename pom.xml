@@ -77,6 +77,53 @@
     -->
     <snakeyaml.version>2.3</snakeyaml.version>
     <!--
+      厂商 SDK 禁令的开关（契约层专用）。
+
+      <b>为什么是属性而不是把规则写死在父 pom 的 plugins 里</b>：
+      Enforcer 3.4.1 实测：写在父 pom {@code <plugins>} 的规则会被<b>所有</b>子模块继承，
+      而 {@code agent-platform-adapter} 恰恰是<b>应该</b>引用厂商 SDK 的模块
+      （RocketMQ / Kafka / Nacos 适配器都落在那里）。
+      规则一旦写死在父 pom 的 plugins 里，adapter 会被误杀。
+
+      <b>为什么默认值为 true（默认关闭）</b>：
+      规则本体放在父 pom 的 {@code <pluginManagement>} 里 ——
+      实测 pluginManagement 里的 execution 同样会被「声明了该插件的子模块」继承，
+      因此必须配一个 {@code skip} 开关，让规则默认不生效，
+      由需要它的模块（spi / spec）显式打开。
+
+      <b>为什么开关用属性而不是逐模块写死 skip 值</b>：
+      子模块只需声明 {@code <vendor.guard.skip>false</vendor.guard.skip>}，
+      无需复制规则本体 —— 规则只有一处，改一处就够。
+    -->
+    <vendor.guard.skip>true</vendor.guard.skip>
+    <!--
+      契约层（spi / spec）禁止依赖的厂商 SDK 坐标。
+
+      <b>为什么用 groupId 通配而不是精确坐标</b>：
+      tasks.md 1.3 原文要求「精确坐标」，实测后改为通配 ——
+      通配才能覆盖同一厂商的<b>全部</b>客户端制品
+      （如 rocketmq-client / rocketmq-common / rocketmq-remoting），
+      而精确坐标只挡住写死的那一个，换个制品名就绕过去了。
+      坐标清单本身用属性集中管理，规则本体引用这些属性。
+
+      <b>为什么禁 spring</b>：
+      契约层一旦出现 Spring 类型，「换框架不改契约」当场失效 ——
+      与 {@code SpiPurityTest} 的字节码级禁令是同一条约束的两个层次：
+      那条管「类型签名里有没有」，这条管「依赖树里有没有」。
+
+      <b>为什么禁 nacos / spring-cloud</b>：
+      注册中心与配置中心客户端一旦进入契约层，
+      端口层就绑死在特定注册中心实现上 ——
+      而「配置与注册中心」本身正是要可插拔的一层（第 12/13 层）。
+    -->
+    <vendor.banned.rocketmq>org.apache.rocketmq:*</vendor.banned.rocketmq>
+    <vendor.banned.kafka>org.apache.kafka:*</vendor.banned.kafka>
+    <vendor.banned.nacos>com.alibaba.nacos:*</vendor.banned.nacos>
+    <vendor.banned.alibaba.cloud>com.alibaba.cloud:*</vendor.banned.alibaba.cloud>
+    <vendor.banned.spring>org.springframework:*</vendor.banned.spring>
+    <vendor.banned.spring.boot>org.springframework.boot:*</vendor.banned.spring.boot>
+    <vendor.banned.spring.cloud>org.springframework.cloud:*</vendor.banned.spring.cloud>
+    <!--
       H2：长期记忆持久化语义的<b>真实 SQL 引擎</b>守护（5.2）。
       本机拉不到 pgvector/postgres 镜像，pgvector 专属路径（<=> 算子 / HNSW 索引）
       只能由 SQL 结构守护覆盖；而「重启后仍可读」「跨实例一致」「软删除」
@@ -245,6 +292,54 @@
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-enforcer-plugin</artifactId>
           <version>3.4.1</version>
+          <executions>
+            <!--
+              厂商 SDK 禁令（契约层专用）。
+
+              <b>为什么放在 pluginManagement 而不是 plugins</b>：
+              写在父 pom 的 {@code <plugins>} 里，规则会被<b>所有</b>子模块继承 ——
+              而 adapter 恰恰应该引用厂商 SDK（适配器就住在那儿）。
+
+              <b>为什么 pluginManagement 里也要配 skip</b>：
+              Enforcer 3.4.1 实测：pluginManagement 里的 execution
+              会被「声明了该插件的子模块」继承（本工程每个模块都声明了），
+              所以规则默认必须 {@code skip}，
+              由需要它的模块用 {@code <vendor.guard.skip>false</vendor.guard.skip>} 打开。
+
+              <b>为什么 searchTransitive=false</b>：
+              只禁「本模块直接声明」的厂商依赖。
+              传递依赖（例如某个库顺带带进 spring）不违反契约 ——
+              真正的约束是「契约的类型签名里不得出现这些类型」，
+              那一层由 {@code SpiPurityTest} 在字节码层面守护。
+              两层各管各的，不互相误伤。
+
+              <b>为什么 excludes 用属性</b>：
+              坐标清单集中管理，规则本体只有一处。
+            -->
+            <execution>
+              <id>enforce-vendor-sdk</id>
+              <goals>
+                <goal>enforce</goal>
+              </goals>
+              <configuration>
+                <skip>${vendor.guard.skip}</skip>
+                <rules>
+                  <bannedDependencies>
+                    <searchTransitive>false</searchTransitive>
+                    <excludes>
+                      <exclude>${vendor.banned.rocketmq}</exclude>
+                      <exclude>${vendor.banned.kafka}</exclude>
+                      <exclude>${vendor.banned.nacos}</exclude>
+                      <exclude>${vendor.banned.alibaba.cloud}</exclude>
+                      <exclude>${vendor.banned.spring}</exclude>
+                      <exclude>${vendor.banned.spring.boot}</exclude>
+                      <exclude>${vendor.banned.spring.cloud}</exclude>
+                    </excludes>
+                  </bannedDependencies>
+                </rules>
+              </configuration>
+            </execution>
+          </executions>
         </plugin>
       </plugins>
     </pluginManagement>

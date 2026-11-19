@@ -16,6 +16,21 @@
   <name>agent-platform-spec</name>
   <description>智能体 AgentSpec 模型与校验器（零框架依赖）</description>
 
+  <properties>
+    <!--
+      打开厂商 SDK 禁令（契约层必须零厂商依赖）。
+
+      规则本体在父 pom 的 pluginManagement 里，默认 skip=true；
+      spec 显式关闭 skip —— 这是「契约层不许被厂商 API 污染」这条约束的落地点。
+
+      <b>为什么 spec 也要禁</b>：
+      spec 是 AgentSpec 的声明格式，端口选择（IntegrationSpec.ports）也写在 spec 里。
+      spec 一旦引入厂商客户端类型，声明格式本身就绑死在那个厂商上 ——
+      换厂商连配置格式都要跟着改。
+    -->
+    <vendor.guard.skip>false</vendor.guard.skip>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>

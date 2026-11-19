@@ -208,4 +208,123 @@ class HttpModelProviderTest {
         assertThatThrownBy(() -> new HttpModelProvider("  ", "test-key", "test-model"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    @DisplayName("HTTP 可用性探测不发 POST —— 探测不得触碰计费路径")
+    void availabilityProbeDoesNotUseTheBillingPostPath() throws IOException {
+        AtomicReference<String> probeMethod = new AtomicReference<>();
+        HttpServer recordingServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        recordingServer.createContext("/v1/chat/completions", exchange -> {
+            probeMethod.set(exchange.getRequestMethod());
+            byte[] body = RESPONSE_BODY.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream output = exchange.getResponseBody()) {
+                output.write(body);
+            }
+        });
+        recordingServer.start();
+        try {
+            HttpModelProvider provider = new HttpModelProvider(
+                    "http://127.0.0.1:" + recordingServer.getAddress().getPort()
+                            + "/v1/chat/completions",
+                    "test-key", "test-model");
+
+            assertThat(provider.available()).isTrue();
+
+            assertThat(probeMethod.get())
+                    .as("探测必须用 GET —— 用 POST 探测等于每次探测都可能产生一次计费调用")
+                    .isEqualTo("GET");
+        } finally {
+            recordingServer.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("HTTP 输出文本取自 choices[0].message —— 不得被请求回显里的 content 顶替")
+    void outputTextIsReadFromTheFirstChoiceMessage() throws IOException {
+        // 部分网关会在响应里回显请求 —— 回显中含一个未转义的 content 字段，
+        // 且排在 choices 之前。整篇扫描取「第一个 content」会取到用户提示词。
+        String bodyWithRequestEcho = """
+                {
+                  "request": {
+                    "messages": [
+                      {"role": "user", "content": "用户提示词"}
+                    ]
+                  },
+                  "choices": [
+                    {
+                      "index": 0,
+                      "message": {"role": "assistant", "content": "真正的模型回答"},
+                      "finish_reason": "stop"
+                    }
+                  ],
+                  "usage": {"prompt_tokens": 5, "completion_tokens": 3}
+                }
+                """;
+        HttpServer echoServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        echoServer.createContext("/v1/chat/completions", exchange -> {
+            byte[] body = bodyWithRequestEcho.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream output = exchange.getResponseBody()) {
+                output.write(body);
+            }
+        });
+        echoServer.start();
+        try {
+            HttpModelProvider provider = new HttpModelProvider(
+                    "http://127.0.0.1:" + echoServer.getAddress().getPort()
+                            + "/v1/chat/completions",
+                    "test-key", "test-model");
+
+            ModelResponse response = provider.complete(ModelRequest.of("test-model", "你好"));
+
+            assertThat(response.text())
+                    .as("输出文本必须取自 choices[0].message.content —— 取到别处的 content 会让答案安静地出错")
+                    .isEqualTo("真正的模型回答");
+            assertThat(response.finishReason()).isEqualTo("stop");
+        } finally {
+            echoServer.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("HTTP 输出文本含括号与引号时仍能正确解析 —— 配平不得被字符串字面量带偏")
+    void outputTextContainingBracesAndQuotesIsParsedCorrectly() throws IOException {
+        String bodyWithCode = """
+                {
+                  "choices": [
+                    {
+                      "index": 0,
+                      "message": {"role": "assistant", "content": "代码是 {\\"a\\": [1, 2]} 这样"},
+                      "finish_reason": "stop"
+                    }
+                  ],
+                  "usage": {"prompt_tokens": 1, "completion_tokens": 1}
+                }
+                """;
+        HttpServer codeServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        codeServer.createContext("/v1/chat/completions", exchange -> {
+            byte[] body = bodyWithCode.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream output = exchange.getResponseBody()) {
+                output.write(body);
+            }
+        });
+        codeServer.start();
+        try {
+            HttpModelProvider provider = new HttpModelProvider(
+                    "http://127.0.0.1:" + codeServer.getAddress().getPort()
+                            + "/v1/chat/completions",
+                    "test-key", "test-model");
+
+            ModelResponse response = provider.complete(ModelRequest.of("test-model", "你好"));
+
+            assertThat(response.text())
+                    .as("字符串里的括号不参与配平 —— 否则片段会在半途截断")
+                    .isEqualTo("代码是 {\"a\": [1, 2]} 这样");
+        } finally {
+            codeServer.stop(0);
+        }
+    }
 }

@@ -134,13 +134,22 @@ public final class HttpModelProvider implements ModelProviderPort {
     public boolean available() {
         // 可用性判定用「服务端能否应答」这一可验证事实 ——
         // 只检查基址格式或凭据是否为空，都无法说明服务真的在。
+        //
+        // 探测用 GET 而不是 POST ——
+        // 补全接口是 POST 语义，用 POST 探测等于每次探测都可能产生一次计费调用；
+        // GET 打到同一个地址，服务端多半回 405「方法不允许」，
+        // 而 405 恰恰证明「服务是活的，只是不接受这个方法」。
+        // 这与「<500 即视为可达」的判据一致，却不碰计费路径。
         try {
-            HttpRequest probe = HttpRequest.newBuilder(endpoint)
+            HttpRequest.Builder builder = HttpRequest.newBuilder(endpoint)
                     .timeout(DEFAULT_PROBE_TIMEOUT)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString("{}"))
-                    .build();
-            HttpResponse<String> response = httpClient.send(probe, HttpResponse.BodyHandlers.ofString());
+                    .header("Accept", "application/json")
+                    .GET();
+            if (apiKey != null && !apiKey.isBlank()) {
+                builder.header("Authorization", "Bearer " + apiKey);
+            }
+            HttpResponse<String> response = httpClient.send(
+                    builder.build(), HttpResponse.BodyHandlers.ofString());
             // 服务端有应答即视为可达 ——
             // 4xx 说明「服务在，只是这个请求不被接受」，
             // 那恰恰证明服务是活的；而连接失败才说明服务不可达。
@@ -240,17 +249,108 @@ public final class HttpModelProvider implements ModelProviderPort {
      * @throws ModelProviderException 响应体格式非法时抛出
      */
     private ModelResponse decodeResponse(String body, ModelRequest request) {
-        String text = readString(body, "content");
+        // 输出文本必须限定在 choices[0].message 内读取 ——
+        // 整篇扫描取「第一个 content」会在带工具调用的响应里取错值：
+        // 工具参数里出现一个 "content" 字段，就会被当成模型输出。
+        String choice = firstChoice(body);
+        String text = readString(choice, "content");
         if (text == null) {
             throw new ModelProviderException(
                     "模型提供方 " + id() + " 的响应体缺少输出文本: " + body);
         }
-        String finishReason = readString(body, "finish_reason");
+        String finishReason = readString(choice, "finish_reason");
         int inputTokens = readInt(body, "prompt_tokens");
         int outputTokens = readInt(body, "completion_tokens");
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("statusCode", 200);
         return new ModelResponse(text, inputTokens, outputTokens, finishReason, metadata);
+    }
+
+    /**
+     * 取出 {@code choices} 数组中的第一个元素的 JSON 片段。
+     *
+     * <p><b>为什么必须限定取值范围</b>：
+     * OpenAI 兼容响应里，{@code content} 可能出现在多处 ——
+     * {@code choices[0].message.content} 是模型输出，
+     * 而工具调用参数里也可能有 {@code content} 字段。
+     * 整篇扫描取「第一个 content」会把工具参数当成模型回答，
+     * 而且这种错误<b>不会报错</b> —— 答案里会安静地出现一段参数文本。
+     *
+     * <p><b>为什么用括号配对而不是正则</b>：
+     * 响应体里的字符串值可能含花括号与方括号（如代码片段、JSON 参数），
+     * 正则无法可靠配平；按字符计数并跳过字符串字面量才配得准。
+     *
+     * @param body 响应体 JSON 文本
+     * @return 第一个 choice 的 JSON 片段；未找到时返回整篇响应体（交由后续按「顶层字段」读取）
+     */
+    private static String firstChoice(String body) {
+        int choicesIndex = body.indexOf("\"choices\"");
+        if (choicesIndex < 0) {
+            return body;
+        }
+        int arrayStart = body.indexOf('[', choicesIndex);
+        if (arrayStart < 0) {
+            return body;
+        }
+        int arrayEnd = matchingBracket(body, arrayStart, '[', ']');
+        if (arrayEnd < 0) {
+            return body;
+        }
+        String choicesArray = body.substring(arrayStart + 1, arrayEnd);
+        int objectStart = choicesArray.indexOf('{');
+        if (objectStart < 0) {
+            return body;
+        }
+        int objectEnd = matchingBracket(choicesArray, objectStart, '{', '}');
+        if (objectEnd < 0) {
+            return body;
+        }
+        return choicesArray.substring(objectStart, objectEnd + 1);
+    }
+
+    /**
+     * 从 {@code openIndex} 处开始，找到与之配平的闭合括号位置。
+     *
+     * <p><b>为什么要跳过字符串字面量</b>：
+     * 字符串里出现的括号不参与配平 ——
+     * 响应内容里含一段 JSON 代码时，若不跳过，配平位置会算错，
+     * 取出的片段就会在半途截断。
+     *
+     * @param text        文本
+     * @param openIndex   开括号位置
+     * @param openBracket 开括号字符
+     * @param closeBracket 闭括号字符
+     * @return 闭合括号位置；未配平时返回 {@code -1}
+     */
+    private static int matchingBracket(
+            String text, int openIndex, char openBracket, char closeBracket) {
+        int depth = 0;
+        boolean insideString = false;
+        boolean escaped = false;
+        for (int index = openIndex; index < text.length(); index++) {
+            char character = text.charAt(index);
+            if (insideString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (character == '\\') {
+                    escaped = true;
+                } else if (character == '"') {
+                    insideString = false;
+                }
+                continue;
+            }
+            if (character == '"') {
+                insideString = true;
+            } else if (character == openBracket) {
+                depth++;
+            } else if (character == closeBracket) {
+                depth--;
+                if (depth == 0) {
+                    return index;
+                }
+            }
+        }
+        return -1;
     }
 
     /**

@@ -81,6 +81,17 @@
 | `spi.mcp.McpRateLimiter` | MCP 按工具限流器契约 + **可区分的限流异常** `McpRateLimitExceededException` |
 | `spi.mcp.SlidingWindowMcpRateLimiter` | 滑动窗口限流器（平台侧限流策略的实现，**限流键是工具名**） |
 | `spi.mcp.McpServerToolDefinition` | 平台作为 MCP 服务端时对外暴露的工具的参数定义（工具名、描述、JSON Schema 形态的参数定义） |
+| `spi.intent.IntentResolverPort` | 意图解析端口（第 4 层）：规则表加载、意图解析、能力声明 |
+| `spi.intent.IntentResolution` | 意图解析结果：意图标识、置信度、已填充槽位、缺失槽位、是否兜底 |
+| `spi.orchestration.SubAgentExecutorPort` | 子智能体执行端口（第 5 层）：派发、结果回收、取消、能力声明 |
+| `spi.orchestration.SubAgentTaskHandle` | 子智能体任务句柄：派发标识与子智能体名称（后续等待与取消的入口） |
+| `spi.orchestration.SubAgentExecutionRequest` | 子智能体执行请求：子智能体名称、指令、附加上下文、超时 |
+| `spi.orchestration.SubAgentExecutionResult` | 子智能体执行结果：任务标识、输出、是否超时、元数据 |
+| `spi.orchestration.SkillExecutionPort` | 技能执行端口（第 6 层）：技能解析、参数绑定、执行、能力声明 |
+| `spi.orchestration.SkillExecutionRequest` | 技能执行请求：技能复合标识、调用参数、超时 |
+| `spi.orchestration.SkillExecutionResult` | 技能执行结果：技能标识、产出、是否超时、元数据 |
+| `spi.orchestration.SkillArgumentBinding` | 技能参数绑定结果：已绑定参数名、缺失参数名 |
+| `spi.orchestration.McpToolInvokerPort` | MCP 工具调用端口（第 9 层）：**继承** `spi.mcp.McpToolInvoker`，叠加工具发现、参数校验与超时调用 |
 
 ### 记忆契约的两条硬约束
 
@@ -260,8 +271,31 @@
 - **审计记录可检索**：`McpAuditSink` 提供**按工具名与时间**的检索入口 ——
   若检索只是某个实现类的私有方法，面向契约编程的调用方就拿不到审计内容。
 
-### 平台策略与技术栈执行分离
-检索与沙箱的**平台语义**（筛选、注入编排、租约、并发互斥、镜像白名单、
+### 编排契约的五条边界
+
+- **意图解析只回答「是什么」，不回答「做什么」**：
+  `IntentResolverPort.resolve` 只给出意图标识、置信度与槽位，
+  「接下来执行哪个动作」由编排层决定 ——
+  把两者混在一起，「加一种意图」就变成「改编排代码」。
+- **兜底必须显式**：`IntentResolution.fallback()` 为 `true` 表示「没匹配到任何规则」。
+  若兜底与正常识别无法区分，意图识别失败就会伪装成「识别成了某个奇怪意图」，
+  调用方会照着错误意图继续往下走。
+- **澄清阈值是契约级常量**：`Constants.CLARIFICATION_THRESHOLD` 写在契约里，
+  不由各实现自行决定 —— 否则「换实现不改调用方」当场失效，
+  同一句话会在不同实现下得到不同的交互行为。
+- **派发与结果回收是两步**：`SubAgentExecutorPort.dispatch` **立即**返回
+  `SubAgentTaskHandle`，结果由 `awaitResult` 回收。
+  若派发是同步的（派发即等结果），
+  调用方就**永远拿不到任务标识** ——
+  那时「取消」只能作用于一个早已完成的任务，形同虚设。
+- **MCP 调用端口是继承而非另起一套**：
+  `McpToolInvokerPort` **继承** `spi.mcp.McpToolInvoker`，
+  以默认方法叠加工具发现、参数校验与超时调用 ——
+  另起一套 MCP 调用契约会同时存在两个入口，
+  「哪个才是受控路径」无从回答，权限与限流就可以被绕开。
+  既有实现（core 的 `McpToolGateway`）因此**零改动**即可满足本端口。
+
+### 平台策略与技术栈执行分离检索与沙箱的**平台语义**（筛选、注入编排、租约、并发互斥、镜像白名单、
 会话隔离、产物投递记录、回收清理）属 **core** 的能力实现；
 **技术栈执行**（HTTP 检索服务调用、容器与集群的 CLI 调用）属 **adapter**。
 契约（spi）只描述两者之间的行为，不含任何技术栈类型。

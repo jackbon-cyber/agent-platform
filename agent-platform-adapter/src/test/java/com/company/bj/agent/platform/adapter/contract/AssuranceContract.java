@@ -43,8 +43,17 @@ public final class AssuranceContract {
     /** 契约断言使用的期望结果。 */
     public static final String EXPECTED = "contract-expected";
 
-    /** 契约断言使用的指标名。 */
-    public static final String METRIC_NAME = "contract.metric";
+    /**
+     * 契约断言使用的指标名。
+     *
+     * <p><b>为什么用下划线而不是点号</b>：
+     * Prometheus 的指标名规范只允许下划线 ——
+     * 用点号会让拉取型实现在「本地写入的样本」与
+     * 「远端曝光的指标」之间对不上名字，
+     * 同一组断言在两类实现上的含义就会分叉。
+     * 选一个两边都合法的名字，断言才真正在断言同一件事。
+     */
+    public static final String METRIC_NAME = "contract_metric";
 
     /**
      * 私有构造 —— 本类是断言套件，不是可实例化的组件。

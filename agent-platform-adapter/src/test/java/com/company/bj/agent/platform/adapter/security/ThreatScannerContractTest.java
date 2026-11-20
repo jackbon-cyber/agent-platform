@@ -2,12 +2,17 @@ package com.company.bj.agent.platform.adapter.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.company.bj.agent.platform.adapter.contract.ContractHttpServer;
 import com.company.bj.agent.platform.adapter.contract.ThreatScannerContract;
+import com.company.bj.agent.platform.adapter.security.http.HttpThreatScannerAdapter;
 import com.company.bj.agent.platform.adapter.security.local.LocalThreatScannerAdapter;
 import com.company.bj.agent.platform.spi.security.ThreatScannerPort;
+import java.io.IOException;
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -21,9 +26,37 @@ import org.junit.jupiter.params.provider.MethodSource;
  * <p><b>这就是 spec「同一端口的多个实现通过同一组契约测试」的落点</b>：
  * 新增一个实现只需在本类的 {@link #implementations()} 里加一条 ——
  * 它就自动受 {@link ThreatScannerContract} 的全部断言约束。
+ *
+ * <p><b>生产实现走真实 HTTP 往返</b>：
+ * HTTP 实现的正确性恰恰在「协议是否说得通」这一段 ——
+ * mock 掉 HTTP 客户端等于把这段验证删掉了。
+ * 用 JDK 内置 HTTP 服务端起真实桩服务端，不引入任何第三方依赖。
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ThreatScannerContractTest {
+
+    /** 审计服务桩服务端。 */
+    private ContractHttpServer server;
+
+    @BeforeEach
+    void startServer() throws IOException {
+        // 服务端按内容分支 —— 契约同时要求「安全内容放行」与「风险内容拒绝」，
+        // 一律返回同一结论会让其中一条断言空转。
+        server = new ContractHttpServer().respondByBody(
+                "/scan",
+                ThreatScannerContract.RISKY_CONTENT,
+                """
+                {"allowed": false, "reason": "命中敏感信息策略", "policyId": "policy-1"}""",
+                """
+                {"allowed": true, "reason": "未命中任何策略"}""");
+    }
+
+    @AfterEach
+    void stopServer() {
+        if (server != null) {
+            server.close();
+        }
+    }
 
     @ParameterizedTest(name = "威胁扫描契约 · {0}")
     @MethodSource("implementations")
@@ -65,6 +98,10 @@ class ThreatScannerContractTest {
         return List.of(
                 new ThreatScannerContract.Implementation(
                         "LocalThreatScannerAdapter（降级实现）",
-                        (Supplier<ThreatScannerPort>) LocalThreatScannerAdapter::new));
+                        (Supplier<ThreatScannerPort>) LocalThreatScannerAdapter::new),
+                new ThreatScannerContract.Implementation(
+                        "HttpThreatScannerAdapter（生产实现）",
+                        (Supplier<ThreatScannerPort>) () -> new HttpThreatScannerAdapter(
+                                server.baseUri())));
     }
 }

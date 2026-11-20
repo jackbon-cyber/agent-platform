@@ -123,9 +123,9 @@ public interface EvalDatasetPort {
      * {@link #samples()} 返回迭代器，让「逐条消费、按需加载」成为可能。
      *
      * @param version 数据集版本；不可为空白
-     * @param samples 样本列表；缺省时视为空列表
+     * @param sampleList 样本列表；缺省时视为空列表
      */
-    record EvalDataset(String version, List<EvalSample> samples) {
+    record EvalDataset(String version, List<EvalSample> sampleList) {
 
         /**
          * 规范化构造：校验版本号并冻结样本列表。
@@ -137,7 +137,7 @@ public interface EvalDatasetPort {
                 throw new IllegalArgumentException("评估数据集版本不能为空");
             }
             version = version.trim();
-            samples = samples == null ? List.of() : List.copyOf(samples);
+            sampleList = sampleList == null ? List.of() : List.copyOf(sampleList);
         }
 
         /**
@@ -164,7 +164,7 @@ public interface EvalDatasetPort {
          * @return 样本总数
          */
         public int sampleCount() {
-            return samples.size();
+            return sampleList.size();
         }
 
         /**
@@ -173,7 +173,7 @@ public interface EvalDatasetPort {
          * @return 样本迭代器；不可为 {@code null}
          */
         public Iterator<EvalSample> samples() {
-            return samples.iterator();
+            return sampleList.iterator();
         }
     }
 

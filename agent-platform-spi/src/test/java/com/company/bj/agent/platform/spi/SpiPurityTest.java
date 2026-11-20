@@ -309,6 +309,102 @@ class SpiPurityTest {
     }
 
     /**
+     * 第 12/13 层（配置与注册中心）的契约必须存在于 SPI 层。
+     *
+     * <p>配置中心与注册中心都是<b>技术栈可替换</b>的边界 ——
+     * Nacos、Apollo、本地文件、内存表都是候选实现。
+     * 契约若不在 SPI，core 的装配层就只能依赖具体实现，
+     * 「换配置中心不换调用方」当场失效。
+     */
+    @Test
+    void configAndRegistryContractsLiveInTheSpiLayer() {
+        assertThat(com.company.bj.agent.platform.spi.config.AiConfigSourcePort.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.config.AiRegistryPort.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+    }
+
+    /**
+     * 第 14-17 层（保障层）的契约必须存在于 SPI 层。
+     *
+     * <p>评估、安全、审计、指标四类都是<b>切面</b> ——
+     * 它们横跨运行期与运维期，调用方分布最广。
+     * 契约若不在 SPI，每个调用方都得各自依赖某个具体实现，
+     * 切面就退化成一堆散落的调用。
+     */
+    @Test
+    void assuranceContractsLiveInTheSpiLayer() {
+        assertThat(com.company.bj.agent.platform.spi.eval.EvalDatasetPort.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.eval.EvalJudgePort.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.security.ThreatScannerPort.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.audit.AuditSinkPort.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+        assertThat(com.company.bj.agent.platform.spi.audit.MetricsSourcePort.class.getName())
+                .startsWith("com.company.bj.agent.platform.spi.");
+    }
+
+    /**
+     * 配置、注册与保障层契约的签名里不得出现任何技术栈类型。
+     *
+     * <p><b>为什么对配置层尤其致命</b>：
+     * 配置来源的签名里一旦出现某个厂商的客户端类型，
+     * 调用方就等于间接依赖了那个厂商 ——
+     * 而配置来源是最常被业务代码直接读取的契约，
+     * 它的泄漏面最大。
+     *
+     * <p>禁止清单在端口契约的基础上追加：HTTP 客户端类型
+     * （{@code java.net.http.*}、{@code okhttp3.*}）——
+     * 「协议适配」是实现层的事，契约层只说「读取、监听、批量读取」。
+     */
+    @Test
+    void configRegistryAndAssuranceContractsMustNotExposeTechnologyStackTypes() {
+        List<Class<?>> contracts = List.of(
+                com.company.bj.agent.platform.spi.config.AiConfigSourcePort.class,
+                com.company.bj.agent.platform.spi.config.AiRegistryPort.class,
+                com.company.bj.agent.platform.spi.eval.EvalDatasetPort.class,
+                com.company.bj.agent.platform.spi.eval.EvalJudgePort.class,
+                com.company.bj.agent.platform.spi.security.ThreatScannerPort.class,
+                com.company.bj.agent.platform.spi.audit.AuditSinkPort.class,
+                com.company.bj.agent.platform.spi.audit.MetricsSourcePort.class);
+
+        assertNoTechnologyStackTypes(contracts, "配置、注册与保障层契约");
+    }
+
+    /**
+     * 配置、注册与保障层契约不得提供返回 {@code Object} 的擦除访问器。
+     */
+    @Test
+    void configRegistryAndAssuranceContractsMustNotExposeErasureAccessors() {
+        List<Class<?>> contracts = List.of(
+                com.company.bj.agent.platform.spi.config.AiConfigSourcePort.class,
+                com.company.bj.agent.platform.spi.config.AiRegistryPort.class,
+                com.company.bj.agent.platform.spi.eval.EvalDatasetPort.class,
+                com.company.bj.agent.platform.spi.eval.EvalJudgePort.class,
+                com.company.bj.agent.platform.spi.security.ThreatScannerPort.class,
+                com.company.bj.agent.platform.spi.audit.AuditSinkPort.class,
+                com.company.bj.agent.platform.spi.audit.MetricsSourcePort.class);
+
+        List<String> violations = new java.util.ArrayList<>();
+        for (Class<?> contract : contracts) {
+            for (java.lang.reflect.Method method : contract.getDeclaredMethods()) {
+                if (!java.lang.reflect.Modifier.isPublic(method.getModifiers())) {
+                    continue;
+                }
+                if (method.getReturnType() == Object.class) {
+                    violations.add(contract.getSimpleName() + "." + method.getName() + "()");
+                }
+            }
+        }
+
+        assertThat(violations)
+                .as("配置、注册与保障层契约不得提供返回 Object 的擦除访问器")
+                .isEmpty();
+    }
+
+    /**
      * 端口契约的签名里不得出现任何技术栈类型。
      *
      * <p><b>为什么这条对端口尤其致命</b>：
@@ -534,6 +630,11 @@ class SpiPurityTest {
                     || name.startsWith("org.elasticsearch.")
                     || name.startsWith("com.microsoft.azure.search.")
                     || name.startsWith("dev.langchain4j.")
+                    // HTTP 客户端类型 —— 配置 / 注册 / 评审 / 审计契约不得依赖它们。
+                    // 「协议适配」是实现层的事，契约层只说「读取、监听、判定、记录」。
+                    || name.startsWith("java.net.http.")
+                    || name.startsWith("okhttp3.")
+                    || name.startsWith("org.apache.http.")
                     || name.startsWith("org.springframework.ai.");
             if (forbidden) {
                 violations.add(owner.getSimpleName() + " 的" + position + " 引用了 " + name);

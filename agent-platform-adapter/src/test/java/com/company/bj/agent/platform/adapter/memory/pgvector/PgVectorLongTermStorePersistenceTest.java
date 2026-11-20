@@ -2,6 +2,7 @@ package com.company.bj.agent.platform.adapter.memory.pgvector;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.company.bj.agent.platform.adapter.vector.H2Dialect;
 import com.company.bj.agent.platform.spi.memory.LexicalBagEmbeddingStrategy;
 import com.company.bj.agent.platform.spi.memory.MemoryRecord;
 import com.company.bj.agent.platform.spi.memory.MemoryScope;

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.company.bj.agent.platform.adapter.contract.KnowledgeRetrieverContract;
 import com.company.bj.agent.platform.adapter.knowledge.http.HttpRetrievalAdapter;
 import com.company.bj.agent.platform.adapter.knowledge.http.KnowledgeServiceClient;
+import com.company.bj.agent.platform.adapter.knowledge.local.InMemoryRetrieverAdapter;
 import com.company.bj.agent.platform.adapter.knowledge.local.LocalLexicalRetrieverAdapter;
 import com.company.bj.agent.platform.spi.knowledge.KnowledgeRetrieverPort;
 import com.company.bj.agent.platform.spi.knowledge.RetrievalHit;
@@ -56,8 +57,24 @@ class KnowledgeRetrieverContractTest {
                         "LocalLexicalRetrieverAdapter（降级实现）",
                         localLexicalFixture()),
                 Arguments.of(
+                        "InMemoryRetrieverAdapter（降级实现 · 向量模式）",
+                        inMemoryFixture()),
+                Arguments.of(
                         "HttpRetrievalAdapter（生产实现）",
                         httpFixture()));
+    }
+
+    /**
+     * 构造内存向量实现的数据夹具。
+     *
+     * @return 数据夹具
+     */
+    private static KnowledgeRetrieverContract.Fixture inMemoryFixture() {
+        InMemoryRetrieverAdapter populated = new InMemoryRetrieverAdapter(VECTOR_DIMENSION);
+        populated.put(KnowledgeRetrieverContract.KNOWLEDGE_ID,
+                RetrievalHit.of("contract-source", 0.9d, KnowledgeRetrieverContract.SNIPPET_TEXT));
+        return new KnowledgeRetrieverContract.Fixture(
+                populated, new InMemoryRetrieverAdapter(VECTOR_DIMENSION));
     }
 
     /**

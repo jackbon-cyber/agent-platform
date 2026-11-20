@@ -2,7 +2,9 @@ package com.company.bj.agent.platform.adapter.memory.pgvector;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.company.bj.agent.platform.adapter.vector.H2Dialect;
 import com.company.bj.agent.platform.adapter.contract.SemanticMemoryContract;
+import com.company.bj.agent.platform.adapter.memory.mem0.Mem0SemanticMemoryAdapter;
 import com.company.bj.agent.platform.adapter.memory.memory.InMemorySemanticMemoryAdapter;
 import com.company.bj.agent.platform.spi.memory.LexicalBagEmbeddingStrategy;
 import com.company.bj.agent.platform.spi.memory.ScopeResolver;
@@ -10,6 +12,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -69,7 +73,159 @@ class SemanticMemoryContractTest {
                                 InMemorySemanticMemoryAdapter::new)),
                 Arguments.of(
                         "PgVectorSemanticMemoryAdapter（生产实现）",
-                        new SemanticMemoryContract.Fixture(this::newPgVectorStore)));
+                        new SemanticMemoryContract.Fixture(this::newPgVectorStore)),
+                Arguments.of(
+                        "Mem0SemanticMemoryAdapter（生产实现）",
+                        new SemanticMemoryContract.Fixture(this::newMem0Store)));
+    }
+
+    /**
+     * 创建一个 mem0 语义记忆存储 —— 连到内存态的假 mem0 服务端。
+     *
+     * <p><b>为什么用假服务端而不是真实 mem0</b>：
+     * 本机没有可用的 mem0 服务，而 D10 明确「无环境验证的适配代码是负债」。
+     * 假服务端让适配器的请求构造、作用域下推与错误映射
+     * 在<b>始终执行</b>的测试中被验证 ——
+     * 契约断言本身（作用域隔离、软删除、归并不丢信息）与服务端实现无关。
+     *
+     * @param scopeResolver 作用域解析器
+     * @return 语义记忆存储
+     */
+    private Mem0SemanticMemoryAdapter newMem0Store(ScopeResolver scopeResolver) {
+        return new Mem0SemanticMemoryAdapter(
+                new InMemoryMem0SemanticClient(),
+                scopeResolver,
+                new LexicalBagEmbeddingStrategy(DIMENSIONS));
+    }
+
+    /**
+     * 内存态的假 mem0 语义记忆服务端。
+     *
+     * <p><b>为什么作用域过滤在服务端做</b>：
+     * 若假服务端不过滤、让适配器自己过滤，
+     * 测到的就不是「过滤是否下推到服务端」，而是另一条（更弱的）实现路径。
+     */
+    private static final class InMemoryMem0SemanticClient
+            implements Mem0SemanticMemoryAdapter.Mem0SemanticClient {
+
+        /** 服务端存储的记忆条目 —— 按标识索引。 */
+        private final java.util.Map<String, Mem0Entry> entries = new java.util.LinkedHashMap<>();
+
+        @Override
+        public void add(Mem0SemanticMemoryAdapter.Mem0SemanticClient.AddRequest request) {
+            entries.put(request.id(), new Mem0Entry(
+                    request.id(), request.content(), request.tenantId(),
+                    request.ownerKey(), request.weight(), request.createdAt(), false));
+        }
+
+        @Override
+        public List<Mem0SemanticMemoryAdapter.Mem0SemanticClient.MemoryEntry> search(
+                float[] queryVector, int topK, String tenantId, String ownerKey) {
+            List<Mem0SemanticMemoryAdapter.Mem0SemanticClient.MemoryEntry> hits =
+                    new java.util.ArrayList<>();
+            for (Mem0Entry entry : entries.values()) {
+                if (!entry.archived() && entry.matchesScope(tenantId, ownerKey)) {
+                    hits.add(entry.toMemoryEntry());
+                }
+            }
+            return hits.size() <= topK ? hits : hits.subList(0, topK);
+        }
+
+        @Override
+        public Optional<Mem0SemanticMemoryAdapter.Mem0SemanticClient.MemoryEntry> find(
+                String id, String tenantId, String ownerKey) {
+            Mem0Entry entry = entries.get(id);
+            if (entry == null || !entry.matchesScope(tenantId, ownerKey)) {
+                return Optional.empty();
+            }
+            return Optional.of(entry.toMemoryEntry());
+        }
+
+        @Override
+        public List<Mem0SemanticMemoryAdapter.Mem0SemanticClient.MemoryEntry> findAll(
+                List<String> ids, String tenantId, String ownerKey) {
+            List<Mem0SemanticMemoryAdapter.Mem0SemanticClient.MemoryEntry> found =
+                    new java.util.ArrayList<>();
+            for (String id : ids) {
+                find(id, tenantId, ownerKey).ifPresent(found::add);
+            }
+            return found;
+        }
+
+        @Override
+        public boolean forget(String id, String tenantId, String ownerKey) {
+            Mem0Entry entry = entries.get(id);
+            if (entry == null || !entry.matchesScope(tenantId, ownerKey)) {
+                // 别的作用域 —— 服务端拒绝删除。
+                return false;
+            }
+            entries.put(id, entry.asArchived());
+            return true;
+        }
+
+        @Override
+        public List<Mem0SemanticMemoryAdapter.Mem0SemanticClient.MemoryEntry> listArchived(
+                int topK, String tenantId, String ownerKey) {
+            List<Mem0SemanticMemoryAdapter.Mem0SemanticClient.MemoryEntry> archived =
+                    new java.util.ArrayList<>();
+            for (Mem0Entry entry : entries.values()) {
+                if (entry.archived() && entry.matchesScope(tenantId, ownerKey)) {
+                    archived.add(entry.toMemoryEntry());
+                }
+            }
+            return archived.size() <= topK ? archived : archived.subList(0, topK);
+        }
+    }
+
+    /**
+     * 服务端的一条记忆条目。
+     *
+     * @param id        记录标识
+     * @param content   记忆内容
+     * @param tenantId  租户标识
+     * @param ownerKey  归属主体标识
+     * @param weight    权重
+     * @param createdAt 创建时间
+     * @param archived  是否已归档
+     */
+    private record Mem0Entry(
+            String id,
+            String content,
+            String tenantId,
+            String ownerKey,
+            double weight,
+            java.time.Instant createdAt,
+            boolean archived) {
+
+        /**
+         * 判断本条目是否属于给定作用域。
+         *
+         * @param expectedTenantId 期望的租户标识
+         * @param expectedOwnerKey 期望的归属主体标识
+         * @return 属于该作用域时返回 {@code true}
+         */
+        boolean matchesScope(String expectedTenantId, String expectedOwnerKey) {
+            return tenantId.equals(expectedTenantId) && ownerKey.equals(expectedOwnerKey);
+        }
+
+        /**
+         * 转为客户端的条目形态。
+         *
+         * @return 客户端条目
+         */
+        Mem0SemanticMemoryAdapter.Mem0SemanticClient.MemoryEntry toMemoryEntry() {
+            return new Mem0SemanticMemoryAdapter.Mem0SemanticClient.MemoryEntry(
+                    id, content, weight, createdAt);
+        }
+
+        /**
+         * 返回已归档的副本。
+         *
+         * @return 归档副本
+         */
+        Mem0Entry asArchived() {
+            return new Mem0Entry(id, content, tenantId, ownerKey, weight, createdAt, true);
+        }
     }
 
     /**

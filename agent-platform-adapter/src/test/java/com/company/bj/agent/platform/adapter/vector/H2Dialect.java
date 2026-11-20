@@ -1,7 +1,7 @@
-package com.company.bj.agent.platform.adapter.memory.pgvector;
+package com.company.bj.agent.platform.adapter.vector;
 
 /**
- * H2 方言 —— 让同一套长期记忆持久化语义能在<b>另一个真实 SQL 引擎</b>上被完整执行。
+ * H2 方言 —— 让同一套向量持久化语义能在<b>另一个真实 SQL 引擎</b>上被完整执行。
  *
  * <p><b>它是什么</b>：把 pgvector 的两个专属特性替换成 H2 能表达的等价物：
  * <ul>
@@ -23,30 +23,15 @@ package com.company.bj.agent.platform.adapter.memory.pgvector;
  * <b>实际从未被验证过</b>，却因为「有测试文件」而看不出缺口。
  * 本方言让它们在没有 pgvector 的机器上依然<b>真跑</b>。
  */
-final class H2Dialect implements PgVectorSqlDialect {
+public final class H2Dialect implements VectorSqlDialect {
 
     /** H2 方言的单例 —— 无状态，可安全共享。 */
-    static final H2Dialect INSTANCE = new H2Dialect();
+    public static final H2Dialect INSTANCE = new H2Dialect();
 
     /** 余弦距离函数名 —— 测试须以同名注册该函数。 */
-    static final String COSINE_DISTANCE_FUNCTION = "cosine_distance";
+    public static final String COSINE_DISTANCE_FUNCTION = "cosine_distance";
 
     private H2Dialect() {
-    }
-
-    @Override
-    public String tableName() {
-        return PgVectorLongTermStore.TABLE_NAME;
-    }
-
-    @Override
-    public String vectorColumnType() {
-        return "REAL ARRAY";
-    }
-
-    @Override
-    public String vectorColumnDefinition() {
-        return vectorColumnType() + " NOT NULL";
     }
 
     @Override
@@ -56,12 +41,12 @@ final class H2Dialect implements PgVectorSqlDialect {
     }
 
     /**
-     * 返回「向量非空」的谓词表达式 —— 对应生产 SQL 中 {@code AND embedding <=> ?} 的布尔用法。
+     * 返回「向量非空」的谓词表达式。
      *
      * <p><b>为什么要单独一条</b>：pgvector 的 {@code <=>} 返回<b>距离值</b>，
-     * 而生产 SQL 把它放在 {@code WHERE} 的布尔位置（{@code AND embedding <=> ?}）——
-     * 在 PostgreSQL 里非零数值即为真，语义是「该行的向量可参与距离计算」。
-     * H2 的函数返回 {@code DOUBLE}，放在 {@code WHERE} 里会被当作布尔求值
+     * 把它放在 {@code WHERE} 的布尔位置会让 PostgreSQL 报
+     * {@code argument of WHERE must be type boolean, not type double precision}。
+     * H2 的函数返回 {@code DOUBLE}，在 {@code WHERE} 里会被当作布尔求值
      * （非零即真）—— 语义虽相近，但 H2 对 {@code DOUBLE} 的布尔转换在
      * {@code NaN} 等边界上与 PostgreSQL 不一致。
      *

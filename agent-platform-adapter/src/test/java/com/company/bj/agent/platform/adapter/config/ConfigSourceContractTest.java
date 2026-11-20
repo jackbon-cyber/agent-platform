@@ -3,13 +3,18 @@ package com.company.bj.agent.platform.adapter.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.company.bj.agent.platform.adapter.config.file.FileConfigAdapter;
+import com.company.bj.agent.platform.adapter.config.http.HttpConfigSourceAdapter;
 import com.company.bj.agent.platform.adapter.contract.ConfigSourceContract;
+import com.company.bj.agent.platform.adapter.contract.ContractHttpServer;
 import com.company.bj.agent.platform.spi.config.AiConfigSourcePort;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -24,6 +29,11 @@ import org.junit.jupiter.params.provider.MethodSource;
  * <p><b>这就是 spec「同一端口的多个实现通过同一组契约测试」的落点</b>：
  * 新增一个实现只需在本类的 {@link #implementations()} 里加一条 ——
  * 它就自动受 {@link ConfigSourceContract} 的全部断言约束。
+ *
+ * <p><b>生产实现走真实 HTTP 往返</b>：
+ * HTTP 实现的正确性恰恰在「协议是否说得通」这一段 ——
+ * mock 掉 HTTP 客户端等于把这段验证删掉了。
+ * 用 JDK 内置 {@code HttpServer} 起真实服务端，不引入任何第三方依赖。
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ConfigSourceContractTest {
@@ -31,6 +41,22 @@ class ConfigSourceContractTest {
     /** 临时目录 —— 配置文件建在它下面。 */
     @TempDir
     private Path temporaryDirectory;
+
+    /** 配置中心桩服务端。 */
+    private ContractHttpServer server;
+
+    @BeforeEach
+    void startServer() throws IOException {
+        server = new ContractHttpServer()
+                .respond("/config", "{\"data\":{\"contract.key\":\"contract-value\"}}");
+    }
+
+    @AfterEach
+    void stopServer() {
+        if (server != null) {
+            server.close();
+        }
+    }
 
     @ParameterizedTest(name = "配置来源契约 · {0}")
     @MethodSource("implementations")
@@ -74,7 +100,11 @@ class ConfigSourceContractTest {
                         "FileConfigAdapter（降级实现）",
                         (Supplier<AiConfigSourcePort>) () -> new FileConfigAdapter(
                                 writeConfigFile(), java.util.Map.of(
-                                        "AI_CONTRACT_KEY", ConfigSourceContract.VALUE))));
+                                        "AI_CONTRACT_KEY", ConfigSourceContract.VALUE))),
+                new ConfigSourceContract.Implementation(
+                        "HttpConfigSourceAdapter（生产实现）",
+                        (Supplier<AiConfigSourcePort>) () -> new HttpConfigSourceAdapter(
+                                server.baseUri())));
     }
 
     /**
@@ -89,7 +119,7 @@ class ConfigSourceContractTest {
             Files.writeString(file, "# 契约测试配置\n"
                     + ConfigSourceContract.KEY + "=" + ConfigSourceContract.VALUE + "\n");
             return file;
-        } catch (java.io.IOException exception) {
+        } catch (IOException exception) {
             throw new IllegalStateException("契约测试配置文件写入失败", exception);
         }
     }

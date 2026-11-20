@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.memory.pgvector;
 
+import com.company.bj.agent.platform.adapter.vector.VectorSqlDialect;
 import com.company.bj.agent.platform.spi.memory.EmbeddingStrategy;
 import com.company.bj.agent.platform.spi.memory.MemoryRecord;
 import com.company.bj.agent.platform.spi.memory.ScopeResolver;
@@ -119,7 +120,7 @@ public final class PgVectorSemanticMemoryAdapter implements SemanticMemoryStoreP
             int dimensions,
             Clock clock,
             EmbeddingStrategy embeddingStrategy,
-            PgVectorSqlDialect dialect) {
+            VectorSqlDialect dialect) {
         if (scopeResolver == null) {
             throw new IllegalArgumentException("作用域解析器不能为空");
         }

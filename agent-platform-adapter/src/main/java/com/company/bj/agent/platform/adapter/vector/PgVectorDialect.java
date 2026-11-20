@@ -1,34 +1,28 @@
-package com.company.bj.agent.platform.adapter.memory.pgvector;
+package com.company.bj.agent.platform.adapter.vector;
 
 /**
  * pgvector 方言 —— 生产的唯一实现。
  *
- * <p>产出的 SQL 与 {@link PgVectorLongTermStore} 改造前<b>逐字一致</b>：
+ * <p>产出的 SQL 与向量检索改造前<b>逐字一致</b>：
  * {@code vector(1536)} 列、{@code <=>} 余弦距离算子、{@code float4} 数组元素类型。
  * 这是「为可测性抽接缝」必须守住的底线 ——
  * 抽接缝不是改生产行为，若生产 SQL 变了，测试通过也无意义。
+ *
+ * <p><b>为什么表名与列类型不在这里</b>：
+ * 表名与维度声明是<b>每张表各自的</b>事实 ——
+ * 长期记忆表与知识文档表的表名不同，维度声明也不同。
+ * 把它们塞进方言会让「方言」同时承担「算子约定」与「表结构」两件事，
+ * 而前者是共享的、后者是各自的 ——
+ * 混在一起后，每加一张表就要新增一个方言实现，那是错误的抽象方向。
+ * 因此方言只表达<b>算子与绑定约定</b>，
+ * 表名与列类型由使用方（各存储实现）自己给出。
  */
-final class PgVectorDialect implements PgVectorSqlDialect {
+public final class PgVectorDialect implements VectorSqlDialect {
 
     /** 生产方言的单例 —— 无状态，可安全共享。 */
-    static final PgVectorDialect INSTANCE = new PgVectorDialect();
+    public static final PgVectorDialect INSTANCE = new PgVectorDialect();
 
     private PgVectorDialect() {
-    }
-
-    @Override
-    public String tableName() {
-        return PgVectorLongTermStore.TABLE_NAME;
-    }
-
-    @Override
-    public String vectorColumnType() {
-        return "vector(" + PgVectorLongTermStore.MIGRATION_VECTOR_DIMENSIONS + ")";
-    }
-
-    @Override
-    public String vectorColumnDefinition() {
-        return vectorColumnType() + " NOT NULL";
     }
 
     @Override

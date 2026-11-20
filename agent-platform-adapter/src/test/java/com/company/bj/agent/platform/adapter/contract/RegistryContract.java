@@ -69,8 +69,8 @@ public final class RegistryContract {
         heartbeatOfUnregisteredInstanceIsRejected(registryFactory);
         heartbeatKeepsTheInstanceHealthy(registryFactory);
         servicesAreIsolatedFromEachOther(registryFactory);
-        versionPointerCanBePublishedAndRead(registryFactory);
         versionPointerIsAbsentInitially(registryFactory);
+        versionPointerCanBePublishedAndRead(registryFactory);
         blankArgumentsAreRejected(registryFactory);
         degradationStateIsDeclared(registryFactory);
     }
@@ -254,6 +254,11 @@ public final class RegistryContract {
 
     /**
      * 未设定版本时必须返回空而非报错。
+     *
+     * <p><b>为什么这条断言排在「可设定并读回」之前</b>：
+     * 它断言的是<b>初始状态</b>——
+     * 若排在设定之后，它测的就不再是「初始」而是「刚设过」。
+     * 断言顺序不是随意的：每条断言各自独立的前提必须成立。
      *
      * @param registryFactory 实现工厂
      */

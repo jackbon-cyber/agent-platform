@@ -2,20 +2,31 @@ package com.company.bj.agent.platform.adapter.assurance;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.company.bj.agent.platform.adapter.audit.file.FileAuditSinkAdapter;
 import com.company.bj.agent.platform.adapter.audit.local.LocalAuditSinkAdapter;
 import com.company.bj.agent.platform.adapter.contract.AssuranceContract;
+import com.company.bj.agent.platform.adapter.contract.ContractHttpServer;
+import com.company.bj.agent.platform.adapter.eval.file.FileEvalDatasetAdapter;
+import com.company.bj.agent.platform.adapter.eval.http.HttpEvalJudgeAdapter;
 import com.company.bj.agent.platform.adapter.eval.local.LocalEvalDatasetAdapter;
 import com.company.bj.agent.platform.adapter.eval.local.RuleEvalJudgeAdapter;
+import com.company.bj.agent.platform.adapter.metrics.http.PrometheusMetricsSourceAdapter;
 import com.company.bj.agent.platform.adapter.metrics.local.LocalMetricsSourceAdapter;
 import com.company.bj.agent.platform.spi.audit.AuditSinkPort;
 import com.company.bj.agent.platform.spi.eval.EvalDatasetPort;
 import com.company.bj.agent.platform.spi.eval.EvalJudgePort;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -28,9 +39,39 @@ import org.junit.jupiter.params.provider.MethodSource;
  * 而它们共享同一条主张 ——
  * <b>「不可篡改、不可沉默、有据可查」</b>。
  * 同一个运行器让这条主张的落点一目了然。
+ *
+ * <p><b>生产实现走真实 HTTP 往返或真实文件系统</b>：
+ * 这些实现的正确性恰恰在「协议与持久化格式是否说得通」这一段 ——
+ * mock 掉它们等于把这段验证删掉了。
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AssuranceContractTest {
+
+    /** 临时目录 —— 文件型实现的落盘位置建在它下面。 */
+    @TempDir
+    private Path temporaryDirectory;
+
+    /** 评审服务与指标暴露的桩服务端。 */
+    private ContractHttpServer server;
+
+    @BeforeEach
+    void startServer() throws IOException {
+        server = new ContractHttpServer()
+                .respond("/judge", """
+                        {"metric":"semanticSimilarity","score":1.0,"reason":"完全一致","passed":true}""")
+                .respond("/metrics", """
+                        # HELP contract_metric 契约指标
+                        # TYPE contract_metric gauge
+                        contract_metric 42
+                        """);
+    }
+
+    @AfterEach
+    void stopServer() {
+        if (server != null) {
+            server.close();
+        }
+    }
 
     @ParameterizedTest(name = "审计落地契约 · {0}")
     @MethodSource("auditSinkImplementations")
@@ -82,9 +123,17 @@ class AssuranceContractTest {
      * @return 实现清单
      */
     Stream<Arguments> auditSinkImplementations() {
-        return Stream.of(Arguments.of(
-                "LocalAuditSinkAdapter（降级实现）",
-                (Supplier<AuditSinkPort>) LocalAuditSinkAdapter::new));
+        return Stream.of(
+                Arguments.of(
+                        "LocalAuditSinkAdapter（降级实现）",
+                        (Supplier<AuditSinkPort>) LocalAuditSinkAdapter::new),
+                Arguments.of(
+                        "FileAuditSinkAdapter（生产实现）",
+                        (Supplier<AuditSinkPort>) () -> new FileAuditSinkAdapter(
+                                temporaryDirectory.resolve("audit-" + java.util.UUID.randomUUID()
+                                        + ".log"),
+                                temporaryDirectory.resolve("audit-archive-" + java.util.UUID.randomUUID()
+                                        + ".log"))));
     }
 
     /**
@@ -93,9 +142,14 @@ class AssuranceContractTest {
      * @return 实现清单
      */
     Stream<Arguments> evalDatasetImplementations() {
-        return Stream.of(Arguments.of(
-                "LocalEvalDatasetAdapter（降级实现）",
-                (Supplier<EvalDatasetPort>) LocalEvalDatasetAdapter::new));
+        return Stream.of(
+                Arguments.of(
+                        "LocalEvalDatasetAdapter（降级实现）",
+                        (Supplier<EvalDatasetPort>) LocalEvalDatasetAdapter::new),
+                Arguments.of(
+                        "FileEvalDatasetAdapter（生产实现）",
+                        (Supplier<EvalDatasetPort>) () -> new FileEvalDatasetAdapter(
+                                writeDatasetDirectory())));
     }
 
     /**
@@ -104,17 +158,21 @@ class AssuranceContractTest {
      * @return 实现清单
      */
     Stream<Arguments> evalJudgeImplementations() {
-        return Stream.of(Arguments.of(
-                "RuleEvalJudgeAdapter（降级实现）",
-                (Supplier<EvalJudgePort>) RuleEvalJudgeAdapter::new));
+        return Stream.of(
+                Arguments.of(
+                        "RuleEvalJudgeAdapter（降级实现）",
+                        (Supplier<EvalJudgePort>) RuleEvalJudgeAdapter::new),
+                Arguments.of(
+                        "HttpEvalJudgeAdapter（生产实现）",
+                        (Supplier<EvalJudgePort>) () -> new HttpEvalJudgeAdapter(server.baseUri())));
     }
 
     /**
      * 全部指标采集实现。
      *
      * <p><b>为什么写入函数与实现实例必须绑成一对</b>：
-     * 指标采集端口是<b>只读</b>的 ——
-     * 「写入」是实现侧的额外能力（本地指标出口），
+     * 指标采集端口允许实现只读（拉取型实现的数据由被观测系统产生），
+     * 但降级实现是<b>可写</b>的 ——
      * 契约套件据此驱动「有数据」的场景，而不把写入塞进端口签名。
      * 若两者各建一份，写入的数据会落在另一个实例里，
      * 被断言的实例永远读不到 ——
@@ -123,11 +181,37 @@ class AssuranceContractTest {
      * @return 实现清单
      */
     Stream<Arguments> metricsImplementations() {
-        return Stream.of(Arguments.of(
-                "LocalMetricsSourceAdapter（降级实现）",
-                (Supplier<AssuranceContract.MetricsFixture>) () -> {
-                    LocalMetricsSourceAdapter instance = new LocalMetricsSourceAdapter();
-                    return new AssuranceContract.MetricsFixture(instance, instance::record);
-                }));
+        return Stream.of(
+                Arguments.of(
+                        "LocalMetricsSourceAdapter（降级实现）",
+                        (Supplier<AssuranceContract.MetricsFixture>) () -> {
+                            LocalMetricsSourceAdapter instance = new LocalMetricsSourceAdapter();
+                            return new AssuranceContract.MetricsFixture(instance, instance::record);
+                        }),
+                Arguments.of(
+                        "PrometheusMetricsSourceAdapter（生产实现）",
+                        (Supplier<AssuranceContract.MetricsFixture>) () -> {
+                            PrometheusMetricsSourceAdapter instance =
+                                    new PrometheusMetricsSourceAdapter(server.baseUri());
+                            return new AssuranceContract.MetricsFixture(instance, instance::record);
+                        }));
+    }
+
+    /**
+     * 写出一份契约测试用的数据集目录。
+     *
+     * @return 数据集目录
+     */
+    private Path writeDatasetDirectory() {
+        try {
+            Path directory = temporaryDirectory.resolve(
+                    "datasets-" + java.util.UUID.randomUUID());
+            Files.createDirectories(directory);
+            Files.writeString(directory.resolve("v1.jsonl"),
+                    "{\"id\":\"sample-1\",\"input\":\"ping\",\"expected\":\"pong\"}\n");
+            return directory;
+        } catch (IOException exception) {
+            throw new IllegalStateException("契约测试数据集写入失败", exception);
+        }
     }
 }

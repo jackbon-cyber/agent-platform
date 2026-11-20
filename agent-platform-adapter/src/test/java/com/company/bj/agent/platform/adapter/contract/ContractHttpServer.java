@@ -7,7 +7,10 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 契约测试用的<b>真实</b> HTTP 服务端 —— 端口契约的生产实现靠它做协议往返验证。
@@ -33,8 +36,25 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class ContractHttpServer implements AutoCloseable {
 
+    /** 工作线程数。 */
+    private static final int WORKER_THREADS = 4;
+
+    /** 工作队列容量。 */
+    private static final int WORKER_QUEUE_CAPACITY = 64;
+
     /** 服务端监听端口 —— 0 表示由系统分配空闲端口。 */
     private final HttpServer server;
+
+    /**
+     * 处理请求的工作线程池。
+     *
+     * <p><b>为什么显式建 {@link ThreadPoolExecutor} 而不用 {@code Executors.newFixedThreadPool}</b>：
+     * 后者的任务队列是<b>无界</b>的 —— 契约测试若因断言失败而反复请求，
+     * 队列会无声地涨到把堆吃满，失败现场反而丢掉了。
+     * 有界队列 + {@link ThreadPoolExecutor.AbortPolicy} 让「压不垮」成为显式选择，
+     * 而不是默认值带来的副作用。
+     */
+    private final ThreadPoolExecutor workerPool;
 
     /** 路径 → 响应体。 */
     private final Map<String, String> responsesByPath = new ConcurrentHashMap<>();
@@ -55,13 +75,20 @@ public final class ContractHttpServer implements AutoCloseable {
      */
     public ContractHttpServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(
-                4, runnable -> {
+        workerPool = new ThreadPoolExecutor(
+                WORKER_THREADS,
+                WORKER_THREADS,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(WORKER_QUEUE_CAPACITY),
+                runnable -> {
                     Thread thread = new Thread(runnable, "contract-http-server");
                     // 守护线程：JVM 退出时不被测试服务卡住。
                     thread.setDaemon(true);
                     return thread;
-                }));
+                },
+                new ThreadPoolExecutor.AbortPolicy());
+        server.setExecutor(workerPool);
         server.createContext("/", this::handle);
         server.start();
     }
@@ -153,5 +180,8 @@ public final class ContractHttpServer implements AutoCloseable {
     @Override
     public void close() {
         server.stop(0);
+        // 线程池必须显式关停 ——
+        // 守护线程虽不阻止 JVM 退出，但残留线程会跨用例泄漏状态。
+        workerPool.shutdownNow();
     }
 }

@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -164,6 +165,11 @@ public final class PrometheusMetricsSourceAdapter implements MetricsSourcePort {
             }
             matched.add(sample);
         }
+        // 必须按采样时刻排序 ——
+        // 本地窗口的写入顺序是「谁先被记录」，
+        // 而历史查询的契约是「按时间升序」——
+        // 两者在乱序写入时并不相同。
+        matched.sort(Comparator.comparing(MetricSample::recordedAt));
         return List.copyOf(matched);
     }
 
@@ -215,9 +221,21 @@ public final class PrometheusMetricsSourceAdapter implements MetricsSourcePort {
     /**
      * 把一个采样点记入本地历史窗口。
      *
+     * <p><b>为什么覆盖端口的默认写入实现</b>：
+     * 端口的默认写入行为是「拒绝」——
+     * 因为拉取型实现的数据由被观测系统产生。
+     * 而本实现是<b>拉取 + 本地留存</b>的混合体：
+     * 它从远端抓取，同时把抓到的历史留在本地窗口里。
+     * 因此覆盖写入入口，把抓取结果落进本地窗口 ——
+     * 这正是「历史查询不依赖服务端支持范围查询」的实现基础。
+     *
      * @param sample 采样点
      */
-    private void record(MetricSample sample) {
+    @Override
+    public void record(MetricSample sample) {
+        if (sample == null) {
+            throw new IllegalArgumentException("指标采样点不能为空");
+        }
         List<MetricSample> samples = samplesByMetric.computeIfAbsent(
                 sample.metricName(), ignored -> new ArrayList<>());
         samples.add(sample);

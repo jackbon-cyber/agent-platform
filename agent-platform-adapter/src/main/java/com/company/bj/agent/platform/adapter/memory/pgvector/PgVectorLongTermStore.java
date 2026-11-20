@@ -1,5 +1,7 @@
 package com.company.bj.agent.platform.adapter.memory.pgvector;
 
+import com.company.bj.agent.platform.adapter.vector.PgVectorDialect;
+import com.company.bj.agent.platform.adapter.vector.VectorSqlDialect;
 import com.company.bj.agent.platform.spi.memory.EmbeddingStrategy;
 import com.company.bj.agent.platform.spi.memory.LexicalBagEmbeddingStrategy;
 import com.company.bj.agent.platform.spi.memory.MemoryScope;
@@ -88,7 +90,7 @@ public final class PgVectorLongTermStore implements com.company.bj.agent.platfor
      * 另建方言是为了让<b>同一套作用域过滤与软删除语义</b>能在另一个真实 SQL 引擎上被
      * 完整执行 —— 否则这些语义只在本机拉不到 pgvector 镜像时才有测试。
      */
-    private final PgVectorSqlDialect dialect;
+    private final VectorSqlDialect dialect;
 
     /**
      * 创建 pgvector 长期记忆存储。
@@ -176,7 +178,7 @@ public final class PgVectorLongTermStore implements com.company.bj.agent.platfor
             int dimensions,
             Clock clock,
             EmbeddingStrategy embeddingStrategy,
-            PgVectorSqlDialect dialect) {
+            VectorSqlDialect dialect) {
         if (scopeResolver == null) {
             throw new IllegalArgumentException("作用域解析器不能为空");
         }
@@ -230,7 +232,7 @@ public final class PgVectorLongTermStore implements com.company.bj.agent.platfor
      *
      * @return SQL 方言
      */
-    PgVectorSqlDialect dialect() {
+    VectorSqlDialect dialect() {
         return dialect;
     }
 
@@ -257,7 +259,7 @@ public final class PgVectorLongTermStore implements com.company.bj.agent.platfor
         String id = UUID.randomUUID().toString();
         Instant createdAt = Instant.now(clock);
 
-        String sql = "INSERT INTO " + dialect.tableName()
+        String sql = "INSERT INTO " + TABLE_NAME
                 + " (id, tenant_id, owner_key, content, embedding, weight, created_at, forgotten)"
                 + " VALUES (?, ?, ?, ?, ?, ?, ?, FALSE)";
         try (Connection connection = connectionProvider.connection();
@@ -300,7 +302,7 @@ public final class PgVectorLongTermStore implements com.company.bj.agent.platfor
                 "embedding", dialect.vectorDistanceParameterCast("?"));
         String presence = dialect.vectorPresencePredicate("embedding", "?");
         String sql = "SELECT id, tenant_id, owner_key, content, weight, created_at"
-                + " FROM " + dialect.tableName()
+                + " FROM " + TABLE_NAME
                 + " WHERE tenant_id = ? AND owner_key = ? AND forgotten = FALSE"
                 + " AND " + presence
                 + " ORDER BY " + distance
@@ -339,7 +341,7 @@ public final class PgVectorLongTermStore implements com.company.bj.agent.platfor
         }
         MemoryScope scope = scopeResolver.currentScope();
         String sql = "SELECT id, tenant_id, owner_key, content, weight, created_at"
-                + " FROM " + dialect.tableName()
+                + " FROM " + TABLE_NAME
                 + " WHERE id = ? AND tenant_id = ? AND owner_key = ? AND forgotten = FALSE";
         try (Connection connection = connectionProvider.connection();
                 PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -364,7 +366,7 @@ public final class PgVectorLongTermStore implements com.company.bj.agent.platfor
         }
         MemoryScope scope = scopeResolver.currentScope();
         // 软删除：记录仍在表里可追溯，只是退出检索结果。
-        String sql = "UPDATE " + dialect.tableName()
+        String sql = "UPDATE " + TABLE_NAME
                 + " SET forgotten = TRUE"
                 + " WHERE id = ? AND tenant_id = ? AND owner_key = ? AND forgotten = FALSE";
         try (Connection connection = connectionProvider.connection();
@@ -388,7 +390,7 @@ public final class PgVectorLongTermStore implements com.company.bj.agent.platfor
         // 归档查询同样强制带作用域条件（R-T5-1）——
         // 归档是可追溯的数据，不是可以跨主体读取的旁路。
         String sql = "SELECT id, tenant_id, owner_key, content, weight, created_at"
-                + " FROM " + dialect.tableName()
+                + " FROM " + TABLE_NAME
                 + " WHERE tenant_id = ? AND owner_key = ? AND forgotten = TRUE"
                 + " ORDER BY created_at DESC"
                 + " LIMIT ?";
@@ -419,7 +421,7 @@ public final class PgVectorLongTermStore implements com.company.bj.agent.platfor
         List<com.company.bj.agent.platform.spi.memory.MemoryRecord> merged = new ArrayList<>();
         String placeholders = String.join(", ", java.util.Collections.nCopies(ids.size(), "?"));
         String sql = "SELECT id, tenant_id, owner_key, content, weight, created_at"
-                + " FROM " + dialect.tableName()
+                + " FROM " + TABLE_NAME
                 + " WHERE id IN (" + placeholders + ")"
                 + " AND tenant_id = ? AND owner_key = ? AND forgotten = FALSE"
                 + " ORDER BY created_at";
@@ -459,10 +461,10 @@ public final class PgVectorLongTermStore implements com.company.bj.agent.platfor
         }
         String id = UUID.randomUUID().toString();
         Instant createdAt = Instant.now(clock);
-        String insertSql = "INSERT INTO " + dialect.tableName()
+        String insertSql = "INSERT INTO " + TABLE_NAME
                 + " (id, tenant_id, owner_key, content, embedding, weight, created_at, forgotten)"
                 + " VALUES (?, ?, ?, ?, ?, ?, ?, FALSE)";
-        String forgetSql = "UPDATE " + dialect.tableName()
+        String forgetSql = "UPDATE " + TABLE_NAME
                 + " SET forgotten = TRUE"
                 + " WHERE id = ? AND tenant_id = ? AND owner_key = ? AND forgotten = FALSE";
         try (Connection connection = connectionProvider.connection()) {

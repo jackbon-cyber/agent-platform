@@ -140,7 +140,7 @@ public final class PgVectorRetrieverAdapter implements KnowledgeRetrieverPort {
         String distance = dialect.cosineDistance(
                 "embedding", dialect.vectorDistanceParameterCast("?"));
         String presence = dialect.vectorPresencePredicate("embedding", "?");
-        String sql = "SELECT source_id, content, embedding <=> ?::vector AS distance"
+        String sql = "SELECT source_id, content, " + distance + " AS distance"
                 + " FROM " + TABLE_NAME
                 + " WHERE knowledge_id = ?"
                 + " AND " + presence

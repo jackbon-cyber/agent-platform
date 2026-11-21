@@ -1,0 +1,188 @@
+# =====================================================================
+# AI 原生应用平台 —— 一键启动编排
+#
+# 【启动顺序的强制】
+# 本文件用 depends_on 的 condition: service_healthy 把依赖关系写死：
+#   postgres(pgvector) → redis → rabbitmq → platform → bi
+# 原因：演示脚本要求「全新机器上按 README 步骤可跑通」。
+# 若靠 sleep 猜时间，演示会在慢机器上随机失败 ——
+# 而「随机失败」比「明确报错」更伤信任。
+#
+# 【组件选择说明】
+# 这里选择 PostgreSQL + pgvector / Redis / RabbitMQ 是<b>演示环境的取舍</b>，
+# 不是平台的技术绑定。平台的第 3/10/11 层都是端口化的：
+# 换 Kafka、Pulsar、Milvus、达梦都不需要改业务代码，
+# 只需要换一个 adapter 实现。见 docs/secondary-development.md。
+#
+# 【启动】
+#   docker compose up -d
+# =====================================================================
+
+name: agent-platform-demo
+
+services:
+  # -------------------------------------------------------------------
+  # 统一数据存储 —— PostgreSQL 16 + pgvector
+  # 第 10/11 层（知识库、记忆系统）的默认存储实现。
+  # -------------------------------------------------------------------
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: agent-platform-postgres
+    environment:
+      POSTGRES_DB: agent_platform_bi
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_pwd
+      # 中文排序与大小写不敏感 —— 中文环境的常见坑
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # 初始化脚本只在数据卷为空时执行 —— 已有数据的卷不会重复灌演示数据
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d agent_platform_bi"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    networks:
+      - agent-platform
+
+  # -------------------------------------------------------------------
+  # 缓存 —— Redis 7
+  # 短期记忆、会话状态、限流计数。
+  # -------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: agent-platform-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - agent-platform
+
+  # -------------------------------------------------------------------
+  # 消息队列 —— RabbitMQ 3 Management
+  #
+  # 【为什么演示用 RabbitMQ 而不是 RocketMQ】
+  # 平台的第 3 层是端口化的（MessageBusPort），
+  # RocketMQ 与 Kafka 都有对应的 adapter 实现。
+  # 演示选 RabbitMQ 只因为它镜像小、启动快、无需额外中间件。
+  # 生产选型见 docs/adr/ADR-0003-message-bus-port.md。
+  # -------------------------------------------------------------------
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: agent-platform-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: platform
+      RABBITMQ_DEFAULT_PASS: platform_pwd
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    networks:
+      - agent-platform
+
+  # -------------------------------------------------------------------
+  # 平台服务 —— agent-platform-server
+  # 装配 17 层能力，提供 Agent API 网关与内部管理接口。
+  # -------------------------------------------------------------------
+  platform:
+    build:
+      context: ../..
+      dockerfile: agent-platform/agent-platform-server/Dockerfile
+    container_name: agent-platform-server
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      # 数据源 —— 生产由配置中心下发，此处为演示直连
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/agent_platform_bi
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres_pwd
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      BI_MESSAGE_BUS_TYPE: rabbitmq
+      BI_MESSAGE_BUS_HOST: rabbitmq
+      BI_MESSAGE_BUS_PORT: 5672
+      BI_MESSAGE_BUS_USERNAME: platform
+      BI_MESSAGE_BUS_PASSWORD: platform_pwd
+      # 演示环境允许明文口令 —— 生产必须走密钥管理
+      BI_ALLOW_PLAINTEXT_SECRETS: "true"
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    networks:
+      - agent-platform
+
+  # -------------------------------------------------------------------
+  # BI 示范应用 —— agent-platform-bi
+  # 智能问数：问题 → 意图 → 澄清 → 编排 → 取数 Skill → 带溯源的结果。
+  #
+  # 【只读账号】
+  # 这里刻意用 bi_reader 而不是 postgres 超级用户 ——
+  # 「可执行 SQL 走只读账号」这条约束只有在真的用只读账号时才是真的。
+  # -------------------------------------------------------------------
+  bi:
+    build:
+      context: ../..
+      dockerfile: agent-platform/agent-platform-bi/Dockerfile
+    container_name: agent-platform-bi
+    depends_on:
+      postgres:
+        condition: service_healthy
+      platform:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/agent_platform_bi
+      # 只读账号 —— 与 init/01-schema.sql 中创建的 bi_reader 一致
+      SPRING_DATASOURCE_USERNAME: bi_reader
+      SPRING_DATASOURCE_PASSWORD: bi_reader_pwd
+      BI_PLATFORM_BASE_URL: http://platform:8080
+      # 语义层与本体定义的位置
+      BI_ONTOLOGY_DIR: /app/ontology/bi
+    ports:
+      - "8081:8081"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8081/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    networks:
+      - agent-platform
+
+volumes:
+  postgres-data:
+  redis-data:
+  rabbitmq-data:
+
+networks:
+  agent-platform:
+    driver: bridge

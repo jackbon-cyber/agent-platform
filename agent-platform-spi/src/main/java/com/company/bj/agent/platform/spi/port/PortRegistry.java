@@ -42,4 +42,20 @@ public interface PortRegistry {
      * @return 实现标识集合
      */
     Set<String> registeredImplementationIds();
+
+    /**
+     * 返回至少登记了一个实现的<b>全部端口标识</b>集合。
+     *
+     * <p><b>为什么需要这个方法</b>：
+     * 契约测试门禁需要「逐端口核对实现是否都已验证」，
+     * 而 {@link #implementationsOf(String)} 只接受具体端口标识 ——
+     * 没有「有哪些端口」这个问题就无法遍历。
+     *
+     * <p><b>为什么不从 {@link #registeredImplementationIds()} 反推</b>：
+     * 反推需要对每个实现逐个端口扫描，复杂度随实现数平方增长，
+     * 而且把「反推」这件事散落到调用方，会让每个调用方各写一遍。
+     *
+     * @return 端口标识集合；无注册实现时返回空集合
+     */
+    Set<String> registeredPortIds();
 }

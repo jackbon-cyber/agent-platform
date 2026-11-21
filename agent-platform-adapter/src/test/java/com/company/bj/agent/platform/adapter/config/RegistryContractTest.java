@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.company.bj.agent.platform.adapter.config.http.HttpRegistryAdapter;
 import com.company.bj.agent.platform.adapter.config.local.LocalRegistryAdapter;
+import com.company.bj.agent.platform.adapter.contract.ContractVerificationRegistry;
 import com.company.bj.agent.platform.adapter.contract.RegistryContract;
 import com.company.bj.agent.platform.spi.config.AiRegistryPort;
 import com.sun.net.httpserver.HttpServer;
@@ -40,6 +41,22 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RegistryContractTest {
+
+    /**
+     * 契约测试跑完后登记本端口已验证的实现。
+     *
+     * <p><b>为什么要登记</b>：门禁按「已验证实现清单」核对本次装配选中的实现。
+     * 不登记的实现会被门禁拒绝进入装配 —— 这正是「新增实现却忘了加进契约测试」
+     * 应当被拦住的情形。
+     */
+    @org.junit.jupiter.api.AfterAll
+    void registerVerifiedImplementations() {
+        for (String implementationId : List.of(
+                LocalRegistryAdapter.IMPLEMENTATION_ID,
+                HttpRegistryAdapter.IMPLEMENTATION_ID)) {
+            ContractVerificationRegistry.markVerified("config.registry", implementationId);
+        }
+    }
 
     /** 注册中心桩服务端。 */
     private HttpServer server;

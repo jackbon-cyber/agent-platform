@@ -1,6 +1,9 @@
 package com.company.bj.agent.platform.adapter.orchestration.skill;
 
+import com.company.bj.agent.platform.adapter.contract.ContractVerificationRegistry;
 import com.company.bj.agent.platform.adapter.contract.SkillExecutionContract;
+import com.company.bj.agent.platform.adapter.orchestration.skill.FallbackSkillExecutionAdapter;
+import com.company.bj.agent.platform.adapter.orchestration.skill.InMemorySkillExecutionAdapter;
 import com.company.bj.agent.platform.spi.orchestration.SkillExecutionPort;
 import com.company.bj.agent.platform.spi.skill.SkillDescriptor;
 import java.util.List;
@@ -23,6 +26,22 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SkillExecutionContractTest {
+
+    /**
+     * 契约测试跑完后登记本端口已验证的实现。
+     *
+     * <p><b>为什么要登记</b>：门禁按「已验证实现清单」核对本次装配选中的实现。
+     * 不登记的实现会被门禁拒绝进入装配 —— 这正是「新增实现却忘了加进契约测试」
+     * 应当被拦住的情形。
+     */
+    @org.junit.jupiter.api.AfterAll
+    void registerVerifiedImplementations() {
+        for (String implementationId : List.of(
+                InMemorySkillExecutionAdapter.IMPLEMENTATION_ID,
+                FallbackSkillExecutionAdapter.IMPLEMENTATION_ID)) {
+            ContractVerificationRegistry.markVerified("orchestration.skill", implementationId);
+        }
+    }
 
     /**
      * 全部技能执行实现 —— 新增实现只需在这里加一条。

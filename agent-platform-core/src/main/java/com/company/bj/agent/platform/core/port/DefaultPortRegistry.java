@@ -5,6 +5,7 @@ import com.company.bj.agent.platform.spi.port.PortRegistry;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,6 +37,59 @@ public final class DefaultPortRegistry implements PortRegistry {
 
     /** 端口标识 → 该端口的实现标识列表，保持注册顺序。 */
     private final Map<String, List<String>> implementationsByPort = new LinkedHashMap<>();
+
+    /** 契约测试门禁；为空表示不启用门禁。 */
+    private final PortContractGate contractGate;
+
+    /**
+     * 构造不带门禁的注册表。
+     *
+     * <p><b>为什么默认不启用</b>：
+     * 注册表是最基础的装配组件，被大量单测直接构造。
+     * 让它默认强制门禁，会让每个单测都不得不先登记「已验证」——
+     * 那会让门禁变成噪音，久而久之就会被绕过。
+     * 门禁由<b>生产装配路径</b>显式启用。
+     */
+    public DefaultPortRegistry() {
+        this(null);
+    }
+
+    /**
+     * 以契约测试门禁构造。
+     *
+     * @param contractGate 门禁；传 {@code null} 表示不启用
+     */
+    public DefaultPortRegistry(PortContractGate contractGate) {
+        this.contractGate = contractGate;
+    }
+
+    /**
+     * 取契约测试门禁。
+     *
+     * @return 门禁；未启用时返回 {@code null}
+     */
+    public PortContractGate contractGate() {
+        return contractGate;
+    }
+
+    /**
+     * 核对本次装配选中的实现是否都已通过契约测试。
+     *
+     * <p><b>为什么放在装配期而不是测试期</b>：
+     * 装配期是平台唯一一次能看清全貌的时刻 ——
+     * 那时所有选中的实现都还没被使用。
+     * 「某个实现从未跑过契约测试」若留到运行期才发现，
+     * 意味着它已经在生产上跑过了。
+     *
+     * @param selectedIds 本次装配选中的实现标识
+     * @throws IllegalStateException 存在未通过契约测试的实现时抛出
+     */
+    public void verifyContractGate(Set<String> selectedIds) {
+        if (contractGate == null) {
+            return;
+        }
+        contractGate.verifySelected(this, selectedIds);
+    }
 
     @Override
     public void register(PortImplementationDescriptor descriptor) {
@@ -75,6 +129,20 @@ public final class DefaultPortRegistry implements PortRegistry {
     @Override
     public Set<String> registeredImplementationIds() {
         return Set.copyOf(implementations.keySet());
+    }
+
+    /**
+     * 返回至少登记了一个实现的全部端口标识。
+     *
+     * @return 端口标识集合；无注册实现时返回空集合
+     */
+    @Override
+    public Set<String> registeredPortIds() {
+        Set<String> portIds = new LinkedHashSet<>();
+        for (PortImplementationDescriptor descriptor : implementations.values()) {
+            portIds.add(descriptor.portId());
+        }
+        return Set.copyOf(portIds);
     }
 
     /**

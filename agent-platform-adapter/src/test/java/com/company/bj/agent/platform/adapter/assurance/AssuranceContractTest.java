@@ -6,6 +6,7 @@ import com.company.bj.agent.platform.adapter.audit.file.FileAuditSinkAdapter;
 import com.company.bj.agent.platform.adapter.audit.local.LocalAuditSinkAdapter;
 import com.company.bj.agent.platform.adapter.contract.AssuranceContract;
 import com.company.bj.agent.platform.adapter.contract.ContractHttpServer;
+import com.company.bj.agent.platform.adapter.contract.ContractVerificationRegistry;
 import com.company.bj.agent.platform.adapter.eval.file.FileEvalDatasetAdapter;
 import com.company.bj.agent.platform.adapter.eval.http.HttpEvalJudgeAdapter;
 import com.company.bj.agent.platform.adapter.eval.local.LocalEvalDatasetAdapter;
@@ -46,6 +47,45 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AssuranceContractTest {
+
+    /**
+     * 契约测试跑完后登记本组端口已验证的实现。
+     *
+     * <p><b>为什么保障类端口要逐端口登记</b>：
+     * 保障类（第 14/15/16/17 层）各有多个端口，
+     * 每个端口的实现各自跑同一组断言 ——
+     * 登记到端口维度上，门禁才能判断「某端口的实现是否都验证过」。
+     *
+     * <p><b>为什么显式写出端口标识而不是从实现标识推导</b>：
+     * 实现标识的命名并不统一（{@code memory.semantic.in-memory}、
+     * {@code security.threat.local}、{@code orchestration.skill.in-memory}）——
+     * 去掉最后一段并不总是得到端口标识。
+     * 推导规则一旦失准，登记就会落到错误的端口下，
+     * 而门禁按端口核对时就会漏掉它。
+     */
+    @org.junit.jupiter.api.AfterAll
+    void registerVerifiedImplementations() {
+        for (String implementationId : List.of(
+                LocalEvalDatasetAdapter.IMPLEMENTATION_ID,
+                FileEvalDatasetAdapter.IMPLEMENTATION_ID)) {
+            ContractVerificationRegistry.markVerified("eval.dataset", implementationId);
+        }
+        for (String implementationId : List.of(
+                RuleEvalJudgeAdapter.IMPLEMENTATION_ID,
+                HttpEvalJudgeAdapter.IMPLEMENTATION_ID)) {
+            ContractVerificationRegistry.markVerified("eval.judge", implementationId);
+        }
+        for (String implementationId : List.of(
+                LocalAuditSinkAdapter.IMPLEMENTATION_ID,
+                FileAuditSinkAdapter.IMPLEMENTATION_ID)) {
+            ContractVerificationRegistry.markVerified("audit.sink", implementationId);
+        }
+        for (String implementationId : List.of(
+                LocalMetricsSourceAdapter.IMPLEMENTATION_ID,
+                PrometheusMetricsSourceAdapter.IMPLEMENTATION_ID)) {
+            ContractVerificationRegistry.markVerified("metrics.source", implementationId);
+        }
+    }
 
     /** 临时目录 —— 文件型实现的落盘位置建在它下面。 */
     @TempDir

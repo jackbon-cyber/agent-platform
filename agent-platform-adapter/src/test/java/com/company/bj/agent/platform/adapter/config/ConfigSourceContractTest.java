@@ -6,6 +6,7 @@ import com.company.bj.agent.platform.adapter.config.file.FileConfigAdapter;
 import com.company.bj.agent.platform.adapter.config.http.HttpConfigSourceAdapter;
 import com.company.bj.agent.platform.adapter.contract.ConfigSourceContract;
 import com.company.bj.agent.platform.adapter.contract.ContractHttpServer;
+import com.company.bj.agent.platform.adapter.contract.ContractVerificationRegistry;
 import com.company.bj.agent.platform.spi.config.AiConfigSourcePort;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -37,6 +38,17 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ConfigSourceContractTest {
+
+    /**
+     * 契约测试跑完后登记本端口已验证的实现。
+     */
+    @org.junit.jupiter.api.AfterAll
+    void registerVerifiedImplementations() {
+        ContractVerificationRegistry.markVerified(
+                "config.source", FileConfigAdapter.IMPLEMENTATION_ID);
+        ContractVerificationRegistry.markVerified(
+                "config.source", HttpConfigSourceAdapter.IMPLEMENTATION_ID);
+    }
 
     /** 临时目录 —— 配置文件建在它下面。 */
     @TempDir

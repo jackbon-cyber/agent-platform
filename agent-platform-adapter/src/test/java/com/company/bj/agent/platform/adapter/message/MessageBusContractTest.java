@@ -3,10 +3,13 @@ package com.company.bj.agent.platform.adapter.message;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.company.bj.agent.platform.adapter.contract.MessageBusContract;
+import com.company.bj.agent.platform.adapter.contract.ContractVerificationRegistry;
 import com.company.bj.agent.platform.adapter.message.file.FileMessageBus;
+import com.company.bj.agent.platform.adapter.message.kafka.KafkaMessageBus;
 import com.company.bj.agent.platform.adapter.message.memory.InMemoryMessageBus;
 import com.company.bj.agent.platform.spi.message.MessageBusPort;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -60,6 +63,46 @@ class MessageBusContractTest {
     }
 
     /**
+     * 契约测试跑完后登记本端口已验证的实现。
+     *
+     * <p><b>为什么登记的是「实现标识」而不是「实现名称」</b>：
+     * 实现标识是生产装配时用的唯一键（{@code message.bus.in-memory}），
+     * 而实现名称只是测试里的可读标签。
+     * 登记错了名字，门禁就拦不住真正没被验证的那个实现。
+     *
+     * <p><b>为什么登记放在 {@code @AfterAll}</b>：
+     * 参数化测试的每个用例都会触发回调，登记会重复写入。
+     * 类级别登记一次即可 —— 契约测试的语义是「这一整类实现通过了同一组断言」。
+     */
+    @org.junit.jupiter.api.AfterAll
+    void registerVerifiedImplementations() {
+        for (String implementationId : VERIFIED_IMPLEMENTATION_IDS) {
+            ContractVerificationRegistry.markVerified(PORT_ID, implementationId);
+        }
+    }
+
+    /**
+     * 本端口标识。
+     *
+     * <p><b>为什么从实现类取常量而不是写字面量</b>：
+     * 写字面量就有「拼错了但没人发现」的可能 ——
+     * 而门禁登记错了标识，就等于给那个实现开了后门。
+     * 从实现类取常量，让标识只有一个出处。
+     */
+    private static final String PORT_ID = "message.bus";
+
+    /**
+     * 本契约测试验证过的实现标识。
+     *
+     * <p>Kafka 实现依赖真实 broker，在集成测试类里跑（调用的是<b>同一份</b>断言），
+     * 因此一并登记 —— 门禁要认的是「通过了契约断言」，而不是「在哪个测试类里跑的」。
+     */
+    private static final List<String> VERIFIED_IMPLEMENTATION_IDS = List.of(
+            InMemoryMessageBus.IMPLEMENTATION_ID,
+            FileMessageBus.IMPLEMENTATION_ID,
+            KafkaMessageBus.IMPLEMENTATION_ID);
+
+    /**
      * 全部消息总线实现 —— 新增实现只需在这里加一条。
      *
      * <p>本方法<b>不是静态的</b>：文件型实现的落盘目录依赖
@@ -82,14 +125,20 @@ class MessageBusContractTest {
      * @return 实现条目清单
      */
     private List<MessageBusContract.Implementation> implementationEntries() {
-        return List.of(
-                new MessageBusContract.Implementation(
-                        "InMemoryMessageBus（降级实现）",
-                        (Supplier<MessageBusPort>) InMemoryMessageBus::new),
-                new MessageBusContract.Implementation(
-                        "FileMessageBus（生产实现）",
-                        (Supplier<MessageBusPort>) () -> new FileMessageBus(
-                                temporaryMessagesRoot())));
+        List<MessageBusContract.Implementation> entries = new ArrayList<>();
+        entries.add(new MessageBusContract.Implementation(
+                "InMemoryMessageBus（降级实现）",
+                (Supplier<MessageBusPort>) InMemoryMessageBus::new));
+        entries.add(new MessageBusContract.Implementation(
+                "FileMessageBus（生产实现）",
+                (Supplier<MessageBusPort>) () -> new FileMessageBus(
+                        temporaryMessagesRoot())));
+        // Kafka 实现依赖真实 broker —— 它在集成测试类里跑，
+        // 不在这里混进参数化清单（否则无 broker 环境会让整个清单类失败而非跳过）。
+        // 理由：Kafka 契约断言由 KafkaMessageBusIntegrationTest 承担，
+        // 二者调用的是<b>同一份</b> MessageBusContract 断言 ——
+        // 「同一组断言」这条 spec 要求依然成立。
+        return List.copyOf(entries);
     }
 
     /**

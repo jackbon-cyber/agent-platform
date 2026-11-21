@@ -3,6 +3,7 @@ package com.company.bj.agent.platform.adapter.security;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.company.bj.agent.platform.adapter.contract.ContractHttpServer;
+import com.company.bj.agent.platform.adapter.contract.ContractVerificationRegistry;
 import com.company.bj.agent.platform.adapter.contract.ThreatScannerContract;
 import com.company.bj.agent.platform.adapter.security.http.HttpThreatScannerAdapter;
 import com.company.bj.agent.platform.adapter.security.local.LocalThreatScannerAdapter;
@@ -34,6 +35,22 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ThreatScannerContractTest {
+
+    /**
+     * 契约测试跑完后登记本端口已验证的实现。
+     *
+     * <p><b>为什么要登记</b>：门禁按「已验证实现清单」核对本次装配选中的实现。
+     * 不登记的实现会被门禁拒绝进入装配 —— 这正是「新增实现却忘了加进契约测试」
+     * 应当被拦住的情形。
+     */
+    @org.junit.jupiter.api.AfterAll
+    void registerVerifiedImplementations() {
+        for (String implementationId : List.of(
+                LocalThreatScannerAdapter.IMPLEMENTATION_ID,
+                HttpThreatScannerAdapter.IMPLEMENTATION_ID)) {
+            ContractVerificationRegistry.markVerified("security.threat", implementationId);
+        }
+    }
 
     /** 审计服务桩服务端。 */
     private ContractHttpServer server;

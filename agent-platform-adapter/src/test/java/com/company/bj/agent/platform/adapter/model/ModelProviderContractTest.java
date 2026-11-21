@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.model;
 
+import com.company.bj.agent.platform.adapter.contract.ContractVerificationRegistry;
 import com.company.bj.agent.platform.adapter.contract.ModelProviderContract;
 import com.company.bj.agent.platform.adapter.model.fixed.FixedResponseModelProvider;
 import com.company.bj.agent.platform.adapter.model.http.HttpModelProvider;
@@ -9,6 +10,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -35,6 +37,22 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ModelProviderContractTest {
+
+    /**
+     * 契约测试跑完后登记本端口已验证的实现。
+     *
+     * <p><b>为什么要登记</b>：门禁按「已验证实现清单」核对本次装配选中的实现。
+     * 不登记的实现会被门禁拒绝进入装配 —— 这正是「新增实现却忘了加进契约测试」
+     * 应当被拦住的情形。
+     */
+    @org.junit.jupiter.api.AfterAll
+    void registerVerifiedImplementations() {
+        for (String implementationId : List.of(
+                HttpModelProvider.IMPLEMENTATION_ID,
+                FixedResponseModelProvider.IMPLEMENTATION_ID)) {
+            ContractVerificationRegistry.markVerified("model.provider", implementationId);
+        }
+    }
 
     /** 服务端返回的固定响应体 —— OpenAI 兼容协议形态。 */
     private static final String RESPONSE_BODY = """

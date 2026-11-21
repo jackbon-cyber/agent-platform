@@ -2,6 +2,7 @@ package com.company.bj.agent.platform.adapter.knowledge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.company.bj.agent.platform.adapter.contract.ContractVerificationRegistry;
 import com.company.bj.agent.platform.adapter.contract.KnowledgeRetrieverContract;
 import com.company.bj.agent.platform.adapter.knowledge.http.HttpRetrievalAdapter;
 import com.company.bj.agent.platform.adapter.knowledge.http.KnowledgeServiceClient;
@@ -34,6 +35,23 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class KnowledgeRetrieverContractTest {
+
+    /**
+     * 契约测试跑完后登记本端口已验证的实现。
+     *
+     * <p><b>为什么要登记</b>：门禁按「已验证实现清单」核对本次装配选中的实现。
+     * 不登记的实现会被门禁拒绝进入装配 —— 这正是「新增实现却忘了加进契约测试」
+     * 应当被拦住的情形。
+     */
+    @org.junit.jupiter.api.AfterAll
+    void registerVerifiedImplementations() {
+        for (String implementationId : List.of(
+                InMemoryRetrieverAdapter.IMPLEMENTATION_ID,
+                LocalLexicalRetrieverAdapter.IMPLEMENTATION_ID,
+                HttpRetrievalAdapter.IMPLEMENTATION_ID)) {
+            ContractVerificationRegistry.markVerified("knowledge.retriever", implementationId);
+        }
+    }
 
     /** 契约断言使用的向量维度 —— 仅用于验证生产实现如实声明维度。 */
     private static final int VECTOR_DIMENSION = 1536;

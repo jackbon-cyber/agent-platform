@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.intent;
 
+import com.company.bj.agent.platform.adapter.contract.ContractVerificationRegistry;
 import com.company.bj.agent.platform.adapter.contract.IntentResolverContract;
 import com.company.bj.agent.platform.adapter.intent.fallback.FallbackIntentResolver;
 import com.company.bj.agent.platform.adapter.intent.rule.RuleTableIntentResolver;
@@ -23,6 +24,17 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class IntentResolverContractTest {
+
+    /**
+     * 契约测试跑完后登记本端口已验证的实现。
+     */
+    @org.junit.jupiter.api.AfterAll
+    void registerVerifiedImplementations() {
+        ContractVerificationRegistry.markVerified(
+                "intent.resolver", RuleTableIntentResolver.IMPLEMENTATION_ID);
+        ContractVerificationRegistry.markVerified(
+                "intent.resolver", FallbackIntentResolver.IMPLEMENTATION_ID);
+    }
 
     /** 契约测试使用的规则条目。 */
     private static final List<IntentResolverPort.Constants.Rule> RULES = List.of(

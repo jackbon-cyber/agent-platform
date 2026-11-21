@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.server.config;
 
+import com.company.bj.agent.platform.core.port.DeploymentProfile;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -18,6 +19,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param sessionEventReplayLimit  会话事件流的回放条数
  * @param credentialKey            凭据加密密钥（Base64 编码）；为空时生成随机密钥
  * @param credentialKeyId          凭据加密密钥标识
+ * @param deploymentProfile        部署单元 profile；为空时使用默认 profile
  */
 @ConfigurationProperties(prefix = "agent-platform")
 public record PlatformServerProperties(
@@ -25,7 +27,8 @@ public record PlatformServerProperties(
         Long sessionTurnWaitMillis,
         Integer sessionEventReplayLimit,
         String credentialKey,
-        String credentialKeyId) {
+        String credentialKeyId,
+        String deploymentProfile) {
 
     /** 默认租户标识。 */
     public static final String DEFAULT_TENANT_ID = "default";
@@ -74,5 +77,20 @@ public record PlatformServerProperties(
         return credentialKeyId == null || credentialKeyId.isBlank()
                 ? "default-key"
                 : credentialKeyId;
+    }
+
+    /**
+     * 返回部署单元 profile。
+     *
+     * <p><b>为什么解析失败要抛异常而不是回退默认值</b>：
+     * profile 决定装配哪些端口实现 ——
+     * 写错了却静默回退，平台看起来正常，只是少了几层能力，
+     * 而这个差异要到运行期才暴露。宁可启动失败。
+     *
+     * @return 部署单元 profile
+     * @throws IllegalArgumentException profile 标识非法时抛出
+     */
+    public DeploymentProfile deploymentProfileOrDefault() {
+        return DeploymentProfile.fromValue(deploymentProfile);
     }
 }

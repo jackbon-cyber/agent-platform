@@ -160,6 +160,14 @@ public final class ManualSemanticLayer implements SemanticLayer {
     }
 
     @Override
+    public Optional<DimensionDefinition> dimension(String dimensionId) {
+        if (dimensionId == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(dimensions.get(dimensionId));
+    }
+
+    @Override
     public List<EntityMapping> entitiesOf(String subjectDomain) {
         if (subjectDomain == null) {
             return List.of();

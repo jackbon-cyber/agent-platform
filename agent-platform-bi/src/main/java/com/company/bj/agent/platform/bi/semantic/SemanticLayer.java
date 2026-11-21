@@ -39,6 +39,20 @@ public interface SemanticLayer {
     List<DimensionDefinition> dimensionsOf(String subjectDomain);
 
     /**
+     * 按标识取维度。
+     *
+     * <p><b>为什么按标识取维度是契约的一部分</b>：
+     * 取数链路的解析器拿到的是<b>维度标识</b>（来自意图识别的槽位），
+     * 它需要据此判断「该维度是否已登记」以及「该维度的列在哪张表」。
+     * 若契约只有「按主题域取维度」，解析器就只能靠遍历所有主题域来反查 ——
+     * 既低效，又暗示「主题域清单」是公开可枚举的（它不是）。
+     *
+     * @param dimensionId 维度标识；不可为 {@code null}
+     * @return 维度定义；未登记时返回空
+     */
+    Optional<DimensionDefinition> dimension(String dimensionId);
+
+    /**
      * 把维度标识解析为它们依赖的物理表。
      *
      * <p><b>为什么是「解析」而不是「查表」</b>：

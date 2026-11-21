@@ -3,6 +3,8 @@ package com.company.bj.agent.platform.core.registry;
 import com.company.bj.agent.platform.adapter.HarnessAgentBuilder;
 import com.company.bj.agent.platform.core.AssemblyFragments;
 import com.company.bj.agent.platform.core.port.PortAssemblyResolver;
+import com.company.bj.agent.platform.core.port.DefaultPortRegistry;
+import com.company.bj.agent.platform.core.port.PortContractGate;
 import com.company.bj.agent.platform.spi.capability.AgentBuilder;
 import com.company.bj.agent.platform.spi.capability.AgentCapability;
 import com.company.bj.agent.platform.spi.capability.CapabilityAssembly;
@@ -271,7 +273,31 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
             throw new IllegalStateException(
                     "定义声明了端口选择，但装配未接入端口注册表 —— 声明了却没人实现会被无声吞掉");
         }
-        return new PortAssemblyResolver(portRegistry).resolve(integrations);
+        return new PortAssemblyResolver(portRegistry, contractGateOf(portRegistry)).resolve(integrations);
+    }
+
+    /**
+     * 取出端口注册表上挂着的契约测试门禁（若有）。
+     *
+     * <p><b>为什么这样取而不是多传一个参数</b>：
+     * 门禁与注册表是<b>同一份装配输入</b>的两面 ——
+     * 「注册表里有哪些实现」与「哪些实现跑过契约测试」本来就是一件事的两问。
+     * 让调用方再单独传一次门禁，等于允许「传的门禁和传的注册表不是一对」，
+     * 那种错配的症状是「门禁说某实现已验证，但那个实现根本不在这个注册表里」。
+     *
+     * <p><b>为什么只对默认实现取</b>：
+     * {@code PortRegistry} 是 SPI 契约，接口上不该出现门禁这种装配期设施
+     * （SPI 只认端口描述）。因此这里做类型探测，
+     * 第三方自定义注册表没有门禁时，门禁自然缺席。
+     *
+     * @param portRegistry 端口注册表
+     * @return 契约测试门禁；注册表未挂载门禁时返回 {@code null}
+     */
+    private static PortContractGate contractGateOf(PortRegistry portRegistry) {
+        if (portRegistry instanceof DefaultPortRegistry defaultRegistry) {
+            return defaultRegistry.contractGate();
+        }
+        return null;
     }
 
     /**

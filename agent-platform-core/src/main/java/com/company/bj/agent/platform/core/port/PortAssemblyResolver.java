@@ -16,22 +16,34 @@ import java.util.Set;
 /**
  * 装配期端口解析器 —— 把定义里的端口选择变成「本次装配实际用了谁」。
  *
- * <p><b>它把三件事收在一处</b>（拆开会让「装配期失败」的语义散成几条路径）：
- * <ol>
+ * <p><b>它把四件事收在一处</b>（拆开会让「装配期失败」的语义散成几条路径）：
+    20| * <ol>
  *   <li><b>收集</b>：从定义的各集成声明里取出端口选择；</li>
  *   <li><b>解析</b>：按「配置指定 &gt; 定义声明 &gt; 默认实现 &gt; 降级实现」
  *       的优先级链为每个端口选出实现；</li>
  *   <li><b>校验</b>：比对定义声明的能力要求与实现声明的能力维度，
- *       不满足则<b>在装配期</b>失败。</li>
+ *       不满足则<b>在装配期</b>失败；</li>
+ *   <li><b>门禁</b>：核对选中的实现是否都跑过契约测试 ——
+ *       未跑过的实现不得进入装配。</li>
  * </ol>
  *
  * <p><b>为什么能力校验必须在装配期</b>：向量维度不匹配若推迟到运行期，
  * 症状会表现为「检索结果莫名其妙为空」—— 离病因极远。
- * 装配期失败能让人在部署那一刻就知道「装的实现和定义要的不是一个东西」。
+    30| * 装配期失败能让人在部署那一刻就知道「装的实现和定义要的不是一个东西」。
+ *
+ * <p><b>为什么契约门禁也必须在装配期</b>：
+ * 契约测试的价值在于「同一端口的多个实现通过同一组断言」。
+ * 但这个保证有前提 —— <b>所有实现都真的跑了那组断言</b>。
+ * 新增实现时最容易发生的事是：实现写完了、编译过了、单测也过了，
+ * 但<b>没人把它加进契约测试的参数清单</b>。
+ * 后果是新实现与其它实现行为不一致，而没有任何测试会失败。
+ * 装配期是平台唯一一次能看清全貌的时刻 ——
+ * 那时所有选中的实现都还没被使用；
+ * 「某个实现从未跑过契约测试」若留到运行期才发现，意味着它已经在生产上跑过了。
  *
  * <p><b>重复声明同一端口必须失败</b>：那是定义侧作者的疏漏，
  * 由列表顺序静默裁决会让装配结果依赖于 YAML 里两条声明的先后 ——
- * 换个顺序就换一个实现，却没有任何提示。宁可装配失败也不要这种静默。
+    40| * 换个顺序就换一个实现，却没有任何提示。宁可装配失败也不要这种静默。
  *
  * <p><b>零技术栈</b>：本类只用 JDK 类型与平台自身的端口契约。
  */
@@ -40,17 +52,36 @@ public final class PortAssemblyResolver {
     /** 解析器 —— 四级优先级的实现。 */
     private final PortResolver resolver;
 
+    /** 端口注册表 —— 门禁核对「已注册实现」时需要。 */
+    private final PortRegistry registry;
+
+    /** 契约测试门禁；为空表示不启用门禁。 */
+    private final PortContractGate contractGate;
+
     /**
-     * 以端口注册表构造装配期解析器。
+     * 以端口注册表构造装配期解析器（不启用契约门禁）。
      *
      * @param registry 端口注册表；不可为 {@code null}
      * @throws IllegalArgumentException 注册表为 {@code null} 时抛出
      */
     public PortAssemblyResolver(PortRegistry registry) {
+        this(registry, null);
+    }
+
+    /**
+     * 以端口注册表与契约门禁构造装配期解析器。
+     *
+     * @param registry     端口注册表；不可为 {@code null}
+     * @param contractGate 契约测试门禁；传 {@code null} 表示不启用
+     * @throws IllegalArgumentException 注册表为 {@code null} 时抛出
+     */
+    public PortAssemblyResolver(PortRegistry registry, PortContractGate contractGate) {
         if (registry == null) {
             throw new IllegalArgumentException("端口注册表不能为空");
         }
+        this.registry = registry;
         this.resolver = new PortResolver(registry);
+        this.contractGate = contractGate;
     }
 
     /**
@@ -60,6 +91,7 @@ public final class PortAssemblyResolver {
      * @return 端口解析结果列表（按端口首次出现的顺序）
      * @throws PortResolutionException 端口选不出可用实现时抛出
      * @throws PortCapabilityMismatchException 能力维度不满足定义要求时抛出
+     * @throws IllegalStateException 选中的实现未通过契约测试时抛出
      * @throws IllegalArgumentException 同一端口被重复声明时抛出
      */
     public List<PortResolution> resolve(List<IntegrationSpec> integrations) {
@@ -73,13 +105,37 @@ public final class PortAssemblyResolver {
             assertCapabilitySatisfied(selection, resolution);
             resolutions.add(resolution);
         }
+        verifyContractGate(resolutions);
         return List.copyOf(resolutions);
+    }
+
+    /**
+     * 核对本次解析选中的实现是否都跑过契约测试。
+     *
+     * <p><b>为什么只核对「本次选中的」而不是「全部已注册的」</b>：
+     * 注册表里可能登记了本次不使用的实现（例如备用厂商适配器）。
+     * 要求它们也都跑过契约测试，会让「为了将来准备」的适配器阻塞当前发布 ——
+     * 而那条要求应该由 CI 的契约测试套件承担，而不是由运行期门禁承担。
+     * 门禁只管「<b>这次要用的</b>实现是否可信」。
+     *
+     * @param resolutions 本次解析结果
+     * @throws IllegalStateException 存在未通过契约测试的实现时抛出
+     */
+    private void verifyContractGate(List<PortResolution> resolutions) {
+        if (contractGate == null || resolutions.isEmpty()) {
+            return;
+        }
+        Set<String> selectedIds = new LinkedHashSet<>(resolutions.size());
+        for (PortResolution resolution : resolutions) {
+            selectedIds.add(resolution.implementationId());
+        }
+        contractGate.verifySelected(registry, selectedIds);
     }
 
     /**
      * 收集定义里的全部端口选择，保持首次出现顺序。
      *
-     * @param integrations 集成声明列表；可为 {@code null}
+     * @param integrations 定义的集成声明列表；可为 {@code null}
      * @return 端口选择列表
      */
     private static List<PortSelection> collectSelections(List<IntegrationSpec> integrations) {

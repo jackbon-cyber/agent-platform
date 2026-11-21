@@ -1,0 +1,12 @@
+id: bi-sales
+version: 1.0.0
+subjectDomain: 销售
+
+metrics:
+  - sales.yaml
+
+dimensions:
+  - dimension.yaml
+
+entities:
+  - entity.yaml

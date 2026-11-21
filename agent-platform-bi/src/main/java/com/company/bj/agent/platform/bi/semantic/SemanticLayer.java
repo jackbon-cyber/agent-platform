@@ -1,0 +1,70 @@
+package com.company.bj.agent.platform.bi.semantic;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 语义层 —— 业务语义到物理结构的映射契约。
+ *
+ * <p><b>为什么语义层是接口而不是一个类</b>：
+ * 本期有两���实现来源 ——
+ * 阶段一的<b>手工实现</b>（先跑通真实语义）与
+ * 阶段三的<b>本体生成实现</b>（由本体反向抽取后重新生成）。
+ * 两者的行为必须可逐条比对（openspec 4.7 要求「生成物与手工实现在行为上一致」），
+ * 而比对的前提是它们<b>对同一组问题给出同一组答案</b> ——
+ * 也就是共享同一个契约。
+ *
+ * <p><b>为什么废弃的定义仍在契约里</b>：
+ * 废弃（{@code deprecated}）不等于删除。
+ * 历史上按旧口径出的报表仍需可解释，
+ * 且「废弃字段不出现在 SQL 中」这条约束要求语义层<b>知道</b>哪些字段已废弃 ——
+ * 把它从契约里抹掉，这条约束就没有执行的地方。
+ */
+public interface SemanticLayer {
+
+    /**
+     * 按标识取指标。
+     *
+     * @param metricId 指标标识；不可为 {@code null}
+     * @return 指标定义；未登记时返回空
+     */
+    Optional<MetricDefinition> metric(String metricId);
+
+    /**
+     * 取某主题域下的全部维度。
+     *
+     * @param subjectDomain 主题域；不可为 {@code null}
+     * @return 维度定义列表；无匹配时返回空列表
+     */
+    List<DimensionDefinition> dimensionsOf(String subjectDomain);
+
+    /**
+     * 把维度标识解析为它们依赖的物理表。
+     *
+     * <p><b>为什么是「解析」而不是「查表」</b>：
+     * 一个维度可能来自多张表（跨表维度），
+     * 取数链路需要的是<b>表清单</b>，而不是维度的定义。
+     *
+     * @param dimensionIds 维度标识列表；不可为 {@code null}
+     * @return 物理表标识列表（去重，保持首次出现顺序）；未登记的维度不产生条目
+     */
+    List<String> resolvePhysicalTables(List<String> dimensionIds);
+
+    /**
+     * 取某主题域下的全部实体映射。
+     *
+     * @param subjectDomain 主题域；不可为 {@code null}
+     * @return 实体映射列表；无匹配时返回空列表
+     */
+    List<EntityMapping> entitiesOf(String subjectDomain);
+
+    /**
+     * 取语义层的口径版本标识。
+     *
+     * <p>取数结果必须能回答「这个数字用的是哪版口径」，
+     * 因此每个语义层实例都要能报出自己的版本。
+     *
+     * @return 口径版本；不可为空白
+     */
+    String caliberVersion();
+}

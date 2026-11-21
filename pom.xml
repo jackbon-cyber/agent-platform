@@ -25,6 +25,7 @@
     <!-- TODO(Task 9): agent-platform-maven-plugin 落地 mojo 后须把 packaging 改回 maven-plugin -->
     <module>agent-platform-maven-plugin</module>
     <module>agent-platform-config</module>
+    <module>agent-platform-bi</module>
     <module>agent-platform-e2e</module>
     <module>agent-platform-distribution</module>
   </modules>

@@ -1,0 +1,14 @@
+entities:
+  - id: sales_order
+    name: 销售订单
+    subjectDomain: 销售
+    sourceTable: sales_order
+    sourceFields:
+      - id
+      - amount_paid
+      - refund_amount
+      - status
+      - region
+      - quarter
+      - order_time
+    deprecated: false

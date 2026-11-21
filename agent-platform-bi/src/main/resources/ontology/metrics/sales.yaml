@@ -1,0 +1,18 @@
+metrics:
+  - id: total_sales_amount
+    name: 销售额
+    # 口径表达式：退款冲减，按支付时间归属。
+    # 没有这一行，指标就不允许进入语义层 —— 口径是指标存在的理由。
+    expression: SUM(order.amount_paid - order.refund_amount) WHERE order.status = 'PAID'
+    unit: 元
+    version: 1.0.0
+    subjectDomain: 销售
+    dimensions:
+      - region
+      - quarter
+    sourceTable: sales_order
+    sourceFields:
+      - amount_paid
+      - refund_amount
+      - status
+    deprecated: false

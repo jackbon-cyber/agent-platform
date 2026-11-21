@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.company.bj.agent</groupId>
+    <artifactId>agent-platform-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>agent-platform-bi</artifactId>
+  <packaging>jar</packaging>
+
+  <name>agent-platform-bi</name>
+  <description>智能问数示范应用：本体驱动的语义层与取数执行链路</description>
+
+  <dependencies>
+    <!--
+      spi：端口契约（语义层消费的检索与记忆端口在此定义）。
+
+      bi 模块只依赖契约、不依赖任何具体实现 ——
+      这样「换一个向量库 / 换一套模型」不会牵动取数逻辑。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-spi</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
+      SnakeYAML：本体定义的解析实现。
+
+      为什么需要「保留行号的节点树」而不是直接 load()：
+      SnakeYAML 的 load() 返回普通 Java 对象，丢掉了「字段在文件第几行」；
+      而 spec 明确要求「未知字段报错含字段名、文件路径与行号」——
+      没有节点树就无法给出行号，只能给出一个没有定位信息的笼统报错。
+    -->
+    <dependency>
+      <groupId>org.yaml</groupId>
+      <artifactId>snakeyaml</artifactId>
+      <version>${snakeyaml.version}</version>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <!--
+      构建目录挪到 target 之外（Windows 环境适配）——
+      与其余模块保持一致，避免 surefire 报告目录被索引器占用导致 clean 失败。
+    -->
+    <directory>${project.basedir}/build</directory>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>

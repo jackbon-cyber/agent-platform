@@ -1,0 +1,27 @@
+dimensions:
+  - id: region
+    name: 大区
+    subjectDomain: 销售
+    # 列所在表 —— 取数链路生成 SQL 时从这里取字段。
+    sourceTable: sales_order
+    sourceField: region
+    # 值域可枚举 —— 「华东区」这类值由本体说了算，
+    # 取数链路无需去猜用户说的是不是真实存在的值。
+    values:
+      - 华东区
+      - 华北区
+      - 华南区
+      - 西南区
+    deprecated: false
+
+  - id: quarter
+    name: 季度
+    subjectDomain: 销售
+    sourceTable: sales_order
+    sourceField: quarter
+    # 值域绑定来源表 —— 季度随时间推移新增，
+    # 枚举进本体意味着每加一个季度就要改本体；
+    # 绑定来源表则由数据自己给出值域。
+    valueDomainTable: sales_order
+    valueDomainField: quarter
+    deprecated: false

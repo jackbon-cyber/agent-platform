@@ -89,16 +89,16 @@
 
 ---
 
-## 七、逐层独立部署 profile 的完整装配配置
+## 七、逐层独立部署 profile 的服务拆分编排
 
 | 项 | 说明 |
 |---|---|
-| **状态** | 🔶 架构已分离，装配配置顺延 |
+| **状态** | 🟡 profile 已可运行；每服务的独立编排清单顺延 |
 | **对应 ADR** | [ADR-0007](adr/ADR-0007-layering-vs-deployment-unit.md) |
-| **已具备** | 17 层代码结构本身；默认的四个部署单元 profile（`gateway` / `agent-runtime` / `platform-support` / `knowledge-memory`） |
-| **未具备** | `layer-by-layer` profile 的完整装配配置（逐层独立部署所需的配置矩阵与部署清单） |
-| **原因** | 逐层独立部署的服务拆分本身是**更大的工程**（每个服务需要独立的配置、健康检查、扩缩容策略、部署清单）。本期先交付默认合并 profile，让多数企业能跑起来；逐层 profile 的**架构前提**已经就位 |
-| **后续动作** | 有严格合规要求或已有平台的企业可基于 `DefaultPortRegistry` 自行装配 |
+| **已具备** | 17 层代码结构本身；两个 profile 均已交付：`default`（`gateway` / `agent-runtime` / `platform-support` / `knowledge-memory` 四个单元）与 `layer-by-layer`（17 个单元，每层一个）；`DeploymentManifest` 描述「哪个进程承载哪个部署单元」；两个 profile 均能真实启动且端到端链路行为一致 |
+| **未具备** | 每个部署单元<b>各自的</b> docker-compose / k8s 清单、健康检查端点拆分、扩缩容策略 |
+| **原因** | profile 决定「逻辑上有哪些进程边界」，而编排清单是<b>部署形态</b>层面的产物 —— 它取决于企业用的是 compose 还是 k8s、用的什么监控体系。本平台交付的是 profile 与清单<b>模型</b>，企业按自己的编排体系把模型实例化即可 |
+| **后续动作** | 用 `DeploymentManifest` 生成企业自己的编排清单；`/api/v1/deployment/topology` 可用于核对运行中的拓扑是否符合预期 |
 
 ---
 
@@ -107,7 +107,7 @@
 | 限制 | 说明 |
 |---|---|
 | **工脚手架的端口模板** | `agent-platform-archetype` / `agent-platform-maven-plugin` 生成的工程骨架尚未内置「新增端口 + 契约测试」的模板脚手架，需手工参照 `docs/secondary-development.md` 的步骤 |
-| **契约测试纳入发布门禁** | `*ContractTest` 已在单测中运行，但尚未接入 CI 的发布门禁（`maven-plugin` 的 `validate` / `package` 阶段） |
+| **契约测试纳入发布门禁** | `*ContractTest` 已在单测中运行；契约测试门禁已在<b>装配期</b>生效（未通过契约测试的实现不得进入装配，`PortContractGate`），但尚未接入 CI 的发布门禁（`maven-plugin` 的 `validate` / `package` 阶段） |
 | **BI 应用的澄清多轮** | 澄清轮次上限与兜底路由已在契约层定义（`IntentResolverPort.Constants.CLARIFICATION_THRESHOLD`），BI 应用的完整多轮会话编排尚未实现 |
 | **演示环境的密钥管理** | Docker Compose 演示使用明文口令并设置了 `BI_ALLOW_PLAINTEXT_SECRETS=true`；**生产部署必须接入密钥管理服务** |
 | **单库多 schema** | 演示脚本使用单库 `agent_platform_bi`；生产建议按租户或业务域分库，schema 级隔离未实现 |

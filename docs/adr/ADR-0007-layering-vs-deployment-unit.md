@@ -50,8 +50,29 @@
 
 - 需要维护多套 profile 的装配配置
 - 部署单元的边界需要清晰定义，否则会出现「这个类该放哪」的持续争论 —— 通过 profile 的归属表固化
-- 本期交付默认的四个单元 profile；`layer-by-layer` profile 的完整装配配置顺延（见 ADR-0007 的后续事项）
+
+## 落地状态（2026-11-21 更新）
+
+本 ADR 的决策已全部落地，两个 profile 均<b>可运行且行为一致</b>：
+
+| 决策点 | 落地物 | 守护方式 |
+|---|---|---|
+| 两种 profile 均可运行 | `DeploymentProfile` 枚举 + `agent-platform.deployment-profile` 配置键 | `DeploymentProfileEndToEndTest`（默认 profile 端到端链路）、`LayerByLayerProfileStartupTest`（逐层 profile 真实启动） |
+| 层归属「不重不漏」 | `DeploymentUnitProjection` 在构造期守护 | `DeploymentProfileConsistencyTest` |
+| 「哪个进程承载哪个单元」 | `DeploymentManifest` | `DeploymentManifestTest` |
+| 两种 profile 行为一致 | 层集合完全相同 + 逐层 profile 真能启动 | `DeploymentProfileConsistencyTest`、`LayerByLayerProfileStartupTest` |
+| 依赖方向不随 profile 变化 | `LayerDependencyGuard` 按文档 §A.2 逐级校验真实 pom | `LayerDependencyGuardRealGraphTest`（直接解析真实 `pom.xml`） |
+
+**第 3 层与第 8 层以库形式嵌入，不独立成进程** —— 它们是外部组件的客户端
+（消息队列、模型服务），独立部署只会多出只有转发代码的空壳进程。
+
+**尚未落地**：每个部署单元<b>各自的</b>编排清单（compose / k8s）、
+健康检查端点拆分、扩缩容策略 ——
+这些是<b>部署形态</b>层面的产物，取决于企业用的编排体系，
+平台交付的是 profile 与清单模型，企业按自己的体系实例化即可。
+详见 [known-limitations.md](../known-limitations.md) 第七节。
 
 ## 验证方式
 
 `DefaultPortRegistry` 按 profile 装配；`AssemblySnapshot` 记录本次装配包含的层与实现，便于核对「当前跑的是哪一套」。
+`/api/v1/deployment/topology` 可在运行期直接查询当前生效的 profile 与部署单元清单。

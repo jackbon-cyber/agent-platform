@@ -178,11 +178,15 @@ class QueryExecutionTest {
         assertThat(generated.sql()).contains("'华东区''; DROP TABLE sales_order; --'");
         // 转义后的引号数量为偶数 —— 说明语句没有被截断。
         assertThat(countOccurrences(generated.sql(), "'")).isEven();
-        // 载荷里的引号必须以「两个连续引号」的形式出现（SQL 标准的转义），
-        // 而不是「一个引号 + 分号」—— 后者会截断语句。
-        assertThat(generated.sql()).contains("''");
-        // 分号前后都有内容 —— 载荷整体落在字面量内部。
-        assertThat(generated.sql()).endsWith("'");
+        // 载荷里的引号必须以「两个连续引号」的形式出现（SQL 标准的转义）。
+        assertThat(generated.sql()).contains("华东区'';");
+        // 关键：载荷的引号是**成对**的，因此 `; DROP` 落在字面量内部而非语句之外。
+        // 断言「不含 `; DROP`」是错的 —— 转义后的引号后面本来就跟着 `; DROP`，
+        // 区别只在于那个引号是**两个**（在字面量内）还是一个（会截断语句）。
+        // 因此断言的是「引号成对」+「整条 SQL 只有一个语句终止符（末尾无分号）」。
+        assertThat(generated.sql()).contains("' GROUP BY region");
+        assertThat(generated.sql().trim()).doesNotEndWith(";");
+        // 语句里只出现一次未转义的单引号序列起点 —— 用「引号总数为偶数」已覆盖。
         new ReadOnlyGuard().assertReadOnly(generated.sql());
     }
 
@@ -204,6 +208,119 @@ class QueryExecutionTest {
             count++;
             fromIndex = found + 1;
         }
+    }
+
+    @Test
+    @DisplayName("SQL 生成 口径表达式自带过滤条件时并入 WHERE 子句而非 SELECT 列表")
+    void generatedSqlMovesCaliberFilterIntoWhereClause() {
+        SemanticLayer layer = new ManualSemanticLayer(
+                List.of(new MetricDefinition(
+                        "total_sales_amount", "销售额",
+                        "SUM(order.amount_paid - order.refund_amount) WHERE order.status = 'PAID'",
+                        "元", "1.0.0", "销售", List.of("region"),
+                        "sales_order", List.of("amount_paid", "refund_amount", "status"), false)),
+                List.of(new DimensionDefinition("region", "大区", "销售", "sales_order", "region",
+                        List.of("华东区"), null, null, false)),
+                List.of(new EntityMapping("sales_order", "销售订单", "销售", "sales_order",
+                        List.of("amount_paid", "refund_amount", "status", "region"), false)),
+                "1.0.0");
+
+        SemanticQueryResolver resolver = new SemanticQueryResolver(layer);
+        SqlGenerator generator = new SqlGenerator(layer);
+
+        ResolvedQuery resolved = resolver.resolve(
+                new ResolvedQuery.Request("total_sales_amount", List.of("region"),
+                        Map.of("region", "华东区"), Map.of()));
+        GeneratedSql generated = generator.generate(resolved);
+
+        // 口径的 WHERE 不能出现在 SELECT 列表里 —— 那样 SQL 语法错误。
+        assertThat(generated.sql()).doesNotContain("AS metric_value, quarter, region FROM sales_order WHERE order.status");
+        // 口径条件被并入 WHERE，且与用户过滤条件用 AND 连接。
+        assertThat(generated.sql()).contains("WHERE status = 'PAID' AND region = '华东区'");
+        // 表限定符被剥掉 —— 本体的逻辑别名（order）不等于物理表名（sales_order）。
+        assertThat(generated.sql()).doesNotContain("order.");
+        assertThat(generated.sql()).contains("SUM(amount_paid - refund_amount)");
+        // 整条 SQL 只有一个 WHERE。
+        assertThat(countOccurrences(generated.sql().toUpperCase(java.util.Locale.ROOT), "WHERE"))
+                .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("SQL 生成 口径无自带过滤条件时不额外添加 WHERE")
+    void generatedSqlOmitsWhereWhenCaliberHasNoFilter() {
+        SemanticLayer layer = new ManualSemanticLayer(
+                List.of(new MetricDefinition(
+                        "total_sales_amount", "销售额", "SUM(amount_paid)", "元", "1.0.0",
+                        "销售", List.of("region"), "sales_order", List.of("amount_paid"), false)),
+                List.of(new DimensionDefinition("region", "大区", "销售", "sales_order", "region",
+                        List.of("华东区"), null, null, false)),
+                List.of(new EntityMapping("sales_order", "销售订单", "销售", "sales_order",
+                        List.of("amount_paid", "region"), false)),
+                "1.0.0");
+
+        SemanticQueryResolver resolver = new SemanticQueryResolver(layer);
+        SqlGenerator generator = new SqlGenerator(layer);
+
+        ResolvedQuery resolved = resolver.resolve(
+                new ResolvedQuery.Request("total_sales_amount", List.of("region"),
+                        Map.of(), Map.of()));
+        GeneratedSql generated = generator.generate(resolved);
+
+        assertThat(generated.sql()).doesNotContain("WHERE");
+        assertThat(generated.sql()).contains("SUM(amount_paid)");
+    }
+
+    @Test
+    @DisplayName("SQL 生成 列名含 where 的口径不被误判为带过滤条件")
+    void generatorDoesNotMistakeColumnNameForWhereClause() {
+        SemanticLayer layer = new ManualSemanticLayer(
+                List.of(new MetricDefinition(
+                        "total_sales_amount", "销售额", "SUM(where_amount)", "元", "1.0.0",
+                        "销售", List.of(), "sales_order", List.of("where_amount"), false)),
+                List.of(),
+                List.of(new EntityMapping("sales_order", "销售订单", "销售", "sales_order",
+                        List.of("where_amount"), false)),
+                "1.0.0");
+
+        SemanticQueryResolver resolver = new SemanticQueryResolver(layer);
+        SqlGenerator generator = new SqlGenerator(layer);
+
+        ResolvedQuery resolved = resolver.resolve(
+                new ResolvedQuery.Request("total_sales_amount", List.of(), Map.of(), Map.of()));
+        GeneratedSql generated = generator.generate(resolved);
+
+        assertThat(generated.sql()).contains("SUM(where_amount)");
+        assertThat(generated.sql()).doesNotContain("WHERE");
+    }
+
+    @Test
+    @DisplayName("SQL 生成 有维度列时必须带 GROUP BY")
+    void generatedSqlGroupsByDimensionColumns() {
+        SemanticQueryResolver resolver = new SemanticQueryResolver(semanticLayer());
+        SqlGenerator generator = new SqlGenerator(semanticLayer());
+
+        ResolvedQuery resolved = resolver.resolve(
+                new ResolvedQuery.Request("total_sales_amount", List.of("quarter", "region"),
+                        Map.of("region", "华东区"), Map.of()));
+        GeneratedSql generated = generator.generate(resolved);
+
+        // 聚合值与非聚合列同时出现在 SELECT 里时，必须有 GROUP BY ——
+        // 缺了它 SQL 在数据库侧直接报错（column must appear in GROUP BY）。
+        assertThat(generated.sql()).contains("GROUP BY quarter, region");
+    }
+
+    @Test
+    @DisplayName("SQL 生成 无维度列时不带 GROUP BY")
+    void generatedSqlOmitsGroupByWithoutDimensions() {
+        SemanticQueryResolver resolver = new SemanticQueryResolver(semanticLayer());
+        SqlGenerator generator = new SqlGenerator(semanticLayer());
+
+        ResolvedQuery resolved = resolver.resolve(
+                new ResolvedQuery.Request("total_sales_amount", List.of(),
+                        Map.of(), Map.of()));
+        GeneratedSql generated = generator.generate(resolved);
+
+        assertThat(generated.sql()).doesNotContain("GROUP BY");
     }
 
     // ------------------------------------------------------------------

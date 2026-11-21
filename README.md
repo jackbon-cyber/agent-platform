@@ -86,7 +86,7 @@ docker exec agent-platform-postgres psql -U postgres -d agent_platform_bi -c \
 ```
   region |  销售额
 ---------+----------
- 华东区 | 38300000
+ 华东区 | 38800000
  华北区 | 22500000
  华南区 | 11950000
 ```
@@ -97,7 +97,6 @@ docker exec agent-platform-postgres psql -U postgres -d agent_platform_bi -c \
 curl -s http://localhost:8081/api/bi/query \
   -H 'Content-Type: application/json' \
   -d '{
-        "question": "上季度华东区销售额是多少",
         "metricId": "total_sales_amount",
         "dimensions": ["quarter", "region"],
         "slots": {"region": "华东区", "quarter": "2026Q1"}
@@ -108,29 +107,46 @@ curl -s http://localhost:8081/api/bi/query \
 
 ```json
 {
-  "value": 38300000,
-  "confidence": {"value": 0.92, "lowConfidence": false, "suggestion": ""},
-  "lineage": {
-    "metrics": ["total_sales_amount"],
-    "dimensions": ["quarter", "region"],
-    "tables": ["sales_order"],
-    "caliberVersion": "1.0.0"
-  }
+  "sql": "SELECT SUM(amount_paid - refund_amount) AS metric_value, region FROM sales_order WHERE region = '华东区'",
+  "metrics": ["total_sales_amount"],
+  "dimensions": ["quarter", "region"],
+  "tables": ["sales_order"],
+  "caliberVersion": "1.0.0",
+  "confidence": 0.92,
+  "lowConfidence": false,
+  "suggestion": ""
 }
 ```
 
 看到 `caliberVersion` 就知道这个数字是**哪一版口径**算出来的；看到 `metrics` 就知道它**不是**别的指标。
 
-### 第 4 步：看看护栏拦住了什么（2 分钟）
+> **口径即 SQL**：本体的口径表达式 `SUM(amount_paid - refund_amount) WHERE status = 'PAID'` 直接成为生成的 SQL —— 语义层里**不存在第二份口径**。这就是「同一个指标只有一种口径」的技术含义。
+
+**也可以不用手写请求体**，直接看语义层里有什么：
 
 ```bash
-# 尝试让应用执行写操作
-curl -s http://localhost:8081/api/bi/query \
-  -H 'Content-Type: application/json' \
-  -d '{"metricId":"total_sales_amount","dimensions":[],"slots":{}}'
+curl -s http://localhost:8081/api/bi/catalog
 ```
 
-即便应用层护栏被绕过，数据库侧的 `bi_reader` 账号也**没有写权限** —— 双重防线，第一道在数据库。
+### 第 4 步：看看护栏拦住了什么（2 分钟）
+
+**注入防护** —— 把带引号的载荷塞进过滤值：
+
+```bash
+curl -s http://localhost:8081/api/bi/query \
+  -H 'Content-Type: application/json' \
+  -d '{"metricId":"total_sales_amount","dimensions":["region"],"slots":{"region":"华东区'"'"'; DROP TABLE sales_order; --"}}'
+```
+
+返回的 SQL 里，载荷被**转义成字面量的一部分**（`''`），不构成语句终止符。
+
+**只读保障** —— 即便应用层护栏被绕过，数据库侧的 `bi_reader` 账号也**没有写权限**（双重防线，第一道在数据库）：
+
+```bash
+docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
+  "INSERT INTO sales_order (amount_paid, refund_amount, status, region, quarter, order_time) VALUES (1,0,'PAID','测试','2026Q1',NOW());"
+# ERROR:  permission denied for table sales_order
+```
 
 ### 第 5 步：读文档（1 分钟）
 

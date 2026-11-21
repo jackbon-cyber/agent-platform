@@ -171,6 +171,7 @@ public final class OntologySemanticLayer implements SemanticLayer {
      *
      * @return 可用指标列表
      */
+    @Override
     public List<MetricDefinition> availableMetrics() {
         return List.copyOf(metrics.values());
     }
@@ -180,6 +181,7 @@ public final class OntologySemanticLayer implements SemanticLayer {
      *
      * @return 可用维度列表
      */
+    @Override
     public List<DimensionDefinition> availableDimensions() {
         return List.copyOf(dimensions.values());
     }

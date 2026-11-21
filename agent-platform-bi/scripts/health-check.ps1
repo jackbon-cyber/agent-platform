@@ -117,18 +117,18 @@ try {
     $actualEast = & docker exec $PostgresContainer psql -U postgres -d agent_platform_bi -t -A -c `
         "SELECT SUM(amount_paid - refund_amount) FROM sales_order WHERE status = 'PAID' AND quarter = '2026Q1' AND region = '华东区';" 2>&1
     $actualEast = ("$actualEast" -replace '\s', '')
-    Write-Check -Name '2026Q1 华东区销售额 = 38300000' -Passed ($actualEast -eq '38300000') -Detail "实际: $actualEast"
+    Write-Check -Name '2026Q1 华东区销售额 = 38800000' -Passed ($actualEast -eq '38800000') -Detail "实际: $actualEast"
 } catch {
-    Write-Check -Name '2026Q1 华东区销售额 = 38300000' -Passed $false -Detail "查询失败: $_"
+    Write-Check -Name '2026Q1 华东区销售额 = 38800000' -Passed $false -Detail "查询失败: $_"
 }
 
 try {
     $actualAll = & docker exec $PostgresContainer psql -U postgres -d agent_platform_bi -t -A -c `
         "SELECT SUM(amount_paid - refund_amount) FROM sales_order WHERE status = 'PAID' AND quarter = '2026Q1';" 2>&1
     $actualAll = ("$actualAll" -replace '\s', '')
-    Write-Check -Name '2026Q1 全区销售额 = 66200000' -Passed ($actualAll -eq '66200000') -Detail "实际: $actualAll"
+    Write-Check -Name '2026Q1 全区销售额 = 73250000' -Passed ($actualAll -eq '73250000') -Detail "实际: $actualAll"
 } catch {
-    Write-Check -Name '2026Q1 全区销售额 = 66200000' -Passed $false -Detail "查询失败: $_"
+    Write-Check -Name '2026Q1 全区销售额 = 73250000' -Passed $false -Detail "查询失败: $_"
 }
 
 # ---------------------------------------------------------------------

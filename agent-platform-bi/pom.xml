@@ -54,6 +54,19 @@
       <artifactId>snakeyaml</artifactId>
       <version>${snakeyaml.version}</version>
     </dependency>
+    <!--
+      Spring Boot Web：BI 应用的对外接口。
+
+      <b>为什么主代码依赖框架而契约层不允许</b>：
+      本模块是<b>示范应用</b>（应用层），不是契约层。
+      「spi / spec 零框架依赖」的禁令针对的是<b>契约</b>，
+      而演示应用要用框架提供 HTTP 端点 —— 这不矛盾，是分层。
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+      <version>${spring-boot.version}</version>
+    </dependency>
 
     <dependency>
       <groupId>org.junit.jupiter</groupId>
@@ -63,6 +76,38 @@
     <dependency>
       <groupId>org.assertj</groupId>
       <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <version>${spring-boot.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <!--
+      Testcontainers：让生成的 SQL 在**真实 PostgreSQL** 上执行。
+
+      <b>为什么必须用真实数据库而不是 H2</b>：
+      生成器的输出是 SQL 文本，它能不能跑通只有在数据库里才知道。
+      本次就是靠真实数据库发现了两处真实缺陷：
+      口径表达式里的 WHERE 落在了 SELECT 列表中（语法错误），
+      以及有维度列时缺 GROUP BY（聚合与非聚合列混用报错）。
+      这两类缺陷在字符串断言下**完全看不出来** ——
+      单测断言「SQL 里包含某段文本」，而真实缺陷恰恰是「这段文本的组合不合法」。
+    -->
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>
@@ -77,6 +122,33 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+        <version>${spring-boot.version}</version>
+        <configuration>
+          <mainClass>com.company.bj.agent.platform.bi.app.BiApplication</mainClass>
+          <!--
+            **可执行包挂 exec classifier**（与 agent-platform-server 同款）。
+
+            <b>为什么</b>：spring-boot-maven-plugin 的 repackage 目标默认把
+            <b>主构件</b>替换成可执行胖包 —— 胖包里的业务类位于
+            {@code BOOT-INF/classes/} 之下，<b>不在 jar 根目录</b>。
+            本模块同时是库（被其它模块依赖）与可执行应用，
+            胖包替换主构件会把库的交付形态毁掉。
+            给可执行包加 exec classifier，主构件保持为普通 jar，
+            两种形态各归其位。部署时用 {@code java -jar ...-exec.jar}。
+          -->
+          <classifier>exec</classifier>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>repackage</goal>
+            </goals>
+          </execution>
+        </executions>
       </plugin>
     </plugins>
   </build>

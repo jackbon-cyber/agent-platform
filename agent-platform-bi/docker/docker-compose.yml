@@ -104,8 +104,9 @@ services:
   # -------------------------------------------------------------------
   platform:
     build:
-      context: ../..
-      dockerfile: agent-platform/agent-platform-server/Dockerfile
+      # 构建上下文是 agent-platform 仓库根目录 —— Dockerfile 需要访问同仓库的模块
+      context: ..
+      dockerfile: agent-platform-server/Dockerfile
     container_name: agent-platform-server
     depends_on:
       postgres:
@@ -150,8 +151,9 @@ services:
   # -------------------------------------------------------------------
   bi:
     build:
-      context: ../..
-      dockerfile: agent-platform/agent-platform-bi/Dockerfile
+      # 构建上下文是 agent-platform 仓库根目录 —— Dockerfile 需要访问同仓库的模块
+      context: ..
+      dockerfile: agent-platform-bi/Dockerfile
     container_name: agent-platform-bi
     depends_on:
       postgres:
@@ -170,7 +172,9 @@ services:
     ports:
       - "8081:8081"
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8081/actuator/health/readiness"]
+      # 用应用自己的健康端点 —— 它会返回口径版本，
+      # 因此健康检查同时验证了「本体加载成功」，而不只是「进程活着」。
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8081/api/bi/health"]
       interval: 10s
       timeout: 5s
       retries: 30

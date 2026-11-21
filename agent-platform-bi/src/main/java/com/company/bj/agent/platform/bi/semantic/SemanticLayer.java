@@ -39,6 +39,26 @@ public interface SemanticLayer {
     List<DimensionDefinition> dimensionsOf(String subjectDomain);
 
     /**
+     * 取全部可用指标。
+     *
+     * <p><b>为什么「可用」不等于「全部」</b>：
+     * 语义层里可以存在**已废弃**的指标 —— 它们不出现在生成的 SQL 里，
+     * 但仍保留在语义层中（否则「废弃」这个事实就无从表达，
+     * 也无法做「这个口径曾经存在」的追溯）。
+     * 本方法返回的是<b>参与生成的</b>那些。
+     *
+     * @return 可用指标定义列表
+     */
+    List<MetricDefinition> availableMetrics();
+
+    /**
+     * 取全部可用维度。
+     *
+     * @return 可用维度定义列表
+     */
+    List<DimensionDefinition> availableDimensions();
+
+    /**
      * 按标识取维度。
      *
      * <p><b>为什么按标识取维度是契约的一部分</b>：

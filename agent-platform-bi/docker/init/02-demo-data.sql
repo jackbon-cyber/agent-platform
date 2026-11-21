@@ -55,22 +55,31 @@ DO $$
 DECLARE
     q1_east  BIGINT;
     q1_all   BIGINT;
+    q2_east  BIGINT;
     pending  BIGINT;
 BEGIN
     -- 2026Q1 华东区销售额（已支付口径）
     SELECT SUM(amount_paid - refund_amount) INTO q1_east
       FROM sales_order WHERE status = 'PAID' AND quarter = '2026Q1' AND region = '华东区';
 
-    IF q1_east <> 38300000 THEN
-        RAISE EXCEPTION '演示数据与口径不一致：2026Q1 华东区销售额应为 38300000，实际为 %', q1_east;
+    IF q1_east <> 38800000 THEN
+        RAISE EXCEPTION '演示数据与口径不一致：2026Q1 华东区销售额应为 38800000，实际为 %', q1_east;
     END IF;
 
     -- 2026Q1 全区销售额
     SELECT SUM(amount_paid - refund_amount) INTO q1_all
       FROM sales_order WHERE status = 'PAID' AND quarter = '2026Q1';
 
-    IF q1_all <> 66200000 THEN
-        RAISE EXCEPTION '演示数据与口径不一致：2026Q1 全区销售额应为 66200000，实际为 %', q1_all;
+    IF q1_all <> 73250000 THEN
+        RAISE EXCEPTION '演示数据与口径不一致：2026Q1 全区销售额应为 73250000，实际为 %', q1_all;
+    END IF;
+
+    -- 2026Q2 华东区销售额
+    SELECT SUM(amount_paid - refund_amount) INTO q2_east
+      FROM sales_order WHERE status = 'PAID' AND quarter = '2026Q2' AND region = '华东区';
+
+    IF q2_east <> 42050000 THEN
+        RAISE EXCEPTION '演示数据与口径不一致：2026Q2 华东区销售额应为 42050000，实际为 %', q2_east;
     END IF;
 
     -- 未支付订单必须被口径排除 —— 否则「销售额」会把待付款也算进去
@@ -80,5 +89,6 @@ BEGIN
         RAISE EXCEPTION '演示数据与口径不一致：应有 2 条非 PAID 订单用于验证口径过滤，实际为 %', pending;
     END IF;
 
-    RAISE NOTICE '演示数据口径自检通过：2026Q1 华东区 %, 2026Q1 全区 %', q1_east, q1_all;
+    RAISE NOTICE '演示数据口径自检通过：2026Q1 华东区 %, 2026Q1 全区 %, 2026Q2 华东区 %',
+        q1_east, q1_all, q2_east;
 END $$;

@@ -52,6 +52,14 @@
     -->
     <testcontainers.version>1.21.3</testcontainers.version>
     <!--
+      docker-java-api 版本：与 Testcontainers 1.21.3 内置的 docker-java 3.4.2 对齐。
+      <b>为什么必须统一管理</b>：Testcontainers 传递引入的就是 3.4.2 ——
+      若业务模块显式声明了别的版本，Maven 按「先声明者优先」会分裂成两个版本，
+      而 {@code HostConfig} / {@code PortBinding} 这类类型一旦版本不一致，
+      报错表现为「方法找不到」而非「版本冲突」，极难定位。
+    -->
+    <docker.java.api.version>3.4.2</docker.java.api.version>
+    <!--
       Docker API 版本：docker-java 请求的 API 版本，固定为 1.40。
       详见 maven-surefire-plugin 配置处的说明 ——
       默认值 1.32 低于 Docker 29 的下限 1.40，会让 Testcontainers 误判「无 Docker」。
@@ -77,6 +85,22 @@
       各模块会解析出不同版本（spec 用 2.3、spi/adapter/core 被改写为 2.2）。
     -->
     <snakeyaml.version>2.3</snakeyaml.version>
+    <!--
+      Kafka 客户端版本。
+      3.8.1 是 Kafka 3.8 系列的客户端版本 —— 与 apache/kafka:3.8.1 broker 镜像同代，
+      协议与特性对齐。版本在父 POM 统一管理，避免 adapter 写死后
+      「测试用的 broker 版本」与「生产用的客户端版本」悄悄漂移。
+    -->
+    <kafka.version>3.8.1</kafka.version>
+    <!--
+      RocketMQ 客户端版本。
+      5.3.1 与 apache/rocketmq:5.3.1 broker 镜像同版本 ——
+      客户端与 broker 同版本是最省心的搭配：协议特性、事务消息、
+      代理模式（proxy）的行为都不会因版本差而出现偏差。
+      版本在父 POM 统一管理，避免 adapter 写死后
+      「测试用的 broker 版本」与「生产用的客户端版本」悄悄漂移。
+    -->
+    <rocketmq.version>5.3.1</rocketmq.version>
     <!--
       厂商 SDK 禁令的开关（契约层专用）。
 
@@ -201,6 +225,28 @@
         <version>${h2.version}</version>
       </dependency>
       <!--
+        Kafka 客户端显式管理为 ${kafka.version}：
+        spring-boot-dependencies 不托管 org.apache.kafka:kafka-clients，
+        因此必须在父 POM 统一声明版本，否则 adapter 只能写死版本号 ——
+        而写死的版本号会与「测试用的 broker 镜像版本」产生漂移。
+      -->
+      <dependency>
+        <groupId>org.apache.kafka</groupId>
+        <artifactId>kafka-clients</artifactId>
+        <version>${kafka.version}</version>
+      </dependency>
+      <!--
+        RocketMQ 客户端显式管理为 ${rocketmq.version}：
+        spring-boot-dependencies 不托管 org.apache.rocketmq:*，
+        因此必须在父 POM 统一声明版本，否则 adapter 只能写死版本号 ——
+        而写死的版本号会与「测试用的 broker 镜像版本」产生漂移。
+      -->
+      <dependency>
+        <groupId>org.apache.rocketmq</groupId>
+        <artifactId>rocketmq-client</artifactId>
+        <version>${rocketmq.version}</version>
+      </dependency>
+      <!--
         Testcontainers BOM 显式导入为 ${testcontainers.version}：
         <b>为什么必须显式管理</b>：spring-boot-dependencies 3.3.5 托管 org.testcontainers:* 1.19.8。
         1.19.8 内置的 docker-java 3.3.6 请求 Docker API 1.32，而 Docker 29 的
@@ -210,6 +256,11 @@
         <b>位置要求</b>：必须置于 spring-boot-dependencies 导入<b>之前</b> ——
         Maven 同 GA 由先导入者胜出。
       -->
+      <dependency>
+        <groupId>com.github.docker-java</groupId>
+        <artifactId>docker-java-api</artifactId>
+        <version>${docker.java.api.version}</version>
+      </dependency>
       <dependency>
         <groupId>org.testcontainers</groupId>
         <artifactId>testcontainers-bom</artifactId>

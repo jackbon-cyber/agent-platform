@@ -50,6 +50,32 @@
       <artifactId>postgresql</artifactId>
     </dependency>
     <!--
+      Kafka 客户端：消息总线的生产实现（KafkaMessageBusAdapter）走真实 Kafka 协议。
+      依赖只在 adapter 层出现 —— spi 契约与 core 平台语义里不含任何中间件客户端类型，
+      与 PostgreSQL 驱动、Jackson 的定位一致。
+
+      【为什么现在才引入】此前按 design D10「信创只留抽象，不产出未验证实现」，
+      Kafka 适配器被顺延 —— 本机没有 broker，产出的代码无法通过契约测试、进不了装配。
+      Docker 可用后 Kafka broker 可真实拉起，D10 的前提不再成立。
+    -->
+    <dependency>
+      <groupId>org.apache.kafka</groupId>
+      <artifactId>kafka-clients</artifactId>
+    </dependency>
+    <!--
+      RocketMQ 客户端：消息总线的生产实现（RocketMqMessageBus）走真实 RocketMQ 协议。
+      依赖只在 adapter 层出现 —— spi 契约与 core 平台语义里不含任何中间件客户端类型，
+      与 Kafka 客户端、PostgreSQL 驱动、Jackson 的定位一致。
+
+      【为什么现在才引入】此前按 design D10「信创只留抽象，不产出未验证实现」，
+      RocketMQ 适配器被顺延 —— 本机没有 broker，产出的代码无法通过契约测试、进不了装配。
+      Docker 可用后 RocketMQ broker 可真实拉起，D10 的前提不再成立。
+    -->
+    <dependency>
+      <groupId>org.apache.rocketmq</groupId>
+      <artifactId>rocketmq-client</artifactId>
+    </dependency>
+    <!--
       Testcontainers：pgvector 集成测试用。
       本机 Docker 拉不到 pgvector/postgres 镜像，集成测试以 JUnit 5 Assumptions
       条件执行 —— 无 Docker 时明确跳过；契约语义由内存实现始终承载。
@@ -63,6 +89,29 @@
     <dependency>
       <groupId>org.testcontainers</groupId>
       <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!--
+      docker-java-api：Kafka 集成测试需要固定端口映射。
+
+      【为什么需要固定端口】Kafka 客户端拿到的是 broker <b>自己通告</b>的地址
+      （KAFKA_ADVERTISED_LISTENERS），客户端按通告地址回连。
+      Testcontainers 默认映射随机端口，容器启动<b>前</b>无从得知该端口 ——
+      通告地址写不对时症状是「主题在元数据里不存在」，与网络不通难以区分。
+      固定宿主端口让通告地址在启动前即可确定。
+
+      【为什么用 docker-java-api 而不是 testcontainers 的 KafkaContainer】
+      KafkaContainer 按 confluentinc/cp-kafka 镜像调校，
+      会去写 /etc/confluent/docker/ensure 与 /etc/confluent/docker/run ——
+      而 apache/kafka 官方镜像用的是 /etc/kafka/docker/run.sh，路径完全不同，
+      容器必然启动失败。固定端口让 GenericContainer 也能把通告地址写对。
+
+      显式声明而非依赖传递：传递依赖一旦被上游裁掉，
+      「固定端口映射」这条守护会无声失效。
+    -->
+    <dependency>
+      <groupId>com.github.docker-java</groupId>
+      <artifactId>docker-java-api</artifactId>
       <scope>test</scope>
     </dependency>
     <!--

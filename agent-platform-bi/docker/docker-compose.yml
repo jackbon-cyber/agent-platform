@@ -9,7 +9,7 @@
 # 而「随机失败」比「明确报错」更伤信任。
 #
 # 【组件选择说明】
-# 这里选择 PostgreSQL + pgvector / Redis / RabbitMQ 是<b>演示环境的取舍</b>，
+# 这里选择 PostgreSQL + pgvector / Redis / RabbitMQ 是演示环境的取舍，
 # 不是平台的技术绑定。平台的第 3/10/11 层都是端口化的：
 # 换 Kafka、Pulsar、Milvus、达梦都不需要改业务代码，
 # 只需要换一个 adapter 实现。见 docs/secondary-development.md。
@@ -104,16 +104,14 @@ services:
   # -------------------------------------------------------------------
   platform:
     build:
-      # 构建上下文是 <b>agent-platform 仓库根目录</b>
+      # 构建上下文是 agent-platform 仓库根目录
       # （本文件位于 agent-platform-bi/docker/，故为 ../..）。
       #
       # 【为什么是仓库根而不是更上层】
       # 上下文根目录决定两件事：
-      # <ul>
-      #   <li>Dockerfile 里 COPY 的相对路径基准；</li>
-      #   <li>仓库根的 {@code .dockerignore} 是否生效 ——
-      #       排除清单只对「上下文根目录」起作用。</li>
-      # </ul>
+      #   - Dockerfile 里 COPY 的相对路径基准；
+      #   - 仓库根的 .dockerignore 是否生效 ——
+      #     排除清单只对「上下文根目录」起作用。
       # 放到更上层（工作区根）虽然也能让 COPY 找到源码，
       # 但会把整个工作区（多个无关项目、数 GB 内容）当作上下文传给 daemon，
       # 且排除清单无法随仓库版本化 —— 每台机器都得重新踩一遍。

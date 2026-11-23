@@ -88,10 +88,13 @@ docker compose up -d
 > 想先确认上下文没问题，可执行 `docker compose build --progress=plain`，
 > 看 `transferring context` 那一行 —— 它应当在 1 MB 以内。
 >
-> **构建上下文说明**：编排文件的 `context: ..` 指向 `agent-platform/` 目录本身，
+> **构建上下文说明**：编排文件的 `context: ../..` 指向 `agent-platform/` 目录本身，
 > 与两个 Dockerfile 里的 `COPY pom.xml ./pom.xml` 相对应 ——
-> 少一层（仓库根）或多一层都会让 COPY 找不到源。`.dockerignore` 也在同一层，
-> 因此排除清单随仓库版本化。
+> 编排文件位于 `agent-platform/agent-platform-bi/docker/`，往上一级是 BI 模块目录
+> （那里没有 `agent-platform-server/pom.xml`），再往上一级才是仓库根。
+> `.dockerignore` 也在仓库根这一层，因此排除清单随仓库版本化。
+>
+> 可用 `docker compose config` 确认解析结果 —— `context` 应显示 `agent-platform` 的绝对路径。
 
 编排文件 `docker-compose.yml` 用 `depends_on: condition: service_healthy` 把启动顺序写死：
 

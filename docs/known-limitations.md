@@ -113,6 +113,7 @@
 | **单库多 schema** | 演示脚本使用单库 `agent_platform_bi`；生产建议按租户或业务域分库，schema 级隔离未实现 |
 | **消息总线在运行期尚未接入装配** | `MessageBusPort` 的四个实现（内存 / 文件 / Kafka / RocketMQ）都通过同一份 `MessageBusContract` 断言，且已被登记进契约验证清单与装配期门禁；但 `agent-platform-core` 与 `agent-platform-server` 的<b>主源码中没有消息总线的装配点</b>，实现未被任何生产路径实例化。因此 Docker Compose 里的 `BI_MESSAGE_BUS_TYPE` 等四个环境变量目前<b>没有读取点</b>，「换消息队列只改 adapter」这件事目前只兑现到<b>契约层与适配层</b>，尚未到装配层 |
 | **全量反应堆验证需要足够内存** | 本期的集成测试会真实拉起 Kafka broker、RocketMQ broker 与 PostgreSQL+pgvector 三类容器，每个容器内都是 JVM 或数据库进程；同时还有 surefire 的 fork 进程。在<b>物理内存低于约 8GB</b> 的机器上，全量并发跑 adapter 模块会被 OOM killer 终止，表现为「构建无输出地中断」而非明确的失败信息。**规避方式**：分模块验证（`mvn -pl <模块> test`），或错开时间跑多个容器型集成测试。本机实测：adapter 模块单独跑 381 条用例全绿（0 失败 0 跳过），全量并发时因内存不足被终止 |
+| **镜像构建未在受限网络下端到端跑通** | 交付用的两个基础镜像（`maven:3.9-eclipse-temurin-21`、`eclipse-temurin:21-jre-jammy`）在<b>走企业代理的受限网络</b>里无法完成下载：官方源与国内镜像源均表现为「拉取层长时间零进展」，代理会掐断长连接。因此<b>「全新机器上按手册跑通」这条验收尚未在本机实跑闭环</b>。<br><b>已验证到的程度</b>：用探针镜像在 Docker 内实际执行断言，确认了「构建上下文 = 仓库根」「{@code .dockerignore} 生效（编译产物未进上下文）」「两个 Dockerfile 的全部 COPY 源路径可解析」三件事 —— Docker 实测 {@code transferring context: 93.83kB 0.2s done}。<br><b>未验证到的</b>：builder 阶段的 {@code mvn package} 未真实执行过。<br><b>在网络正常的机器上</b>，{@code docker compose build --progress=plain} 应当能直接给出答案 |
 
 ---
 

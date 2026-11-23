@@ -3,7 +3,7 @@
 > 面向对象：要在自己的工程里用上平台能力的开发者。
 >
 > **本手册只讲「怎么接」**。17 层每一层解决什么问题，看
-> [17 层逐层讲解](layers/README.md)；部署上线看 [部署指南](deployment-guide.md)；
+> [17 层逐层讲解](layers/README.md)；部署上线看 [部署手册](deployment-runbook.md)；
 > 写厂商适配器看 [二次开发指南](secondary-development.md)。
 
 ---
@@ -183,7 +183,7 @@ agent:
 ### 现状说明（请先读这段）
 
 平台的**端口契约**（`spi`）、**实现**（`adapter`）、**解析**（`core`）三段式已完整落地，
-13 个端口共 30 个实现，每个实现都跑过对应端口的**契约测试**。
+**15 个端口共 36 个实现**，每个实现都跑过对应端口的**契约测试**。
 
 但**端口解析目前未接入生产装配路径** —— `starter` / `server` 的能力注册表
 只注册了能力，没有挂载端口注册表。因此：
@@ -308,6 +308,6 @@ mvn agent:deploy
 
 - [17 层逐层讲解](layers/README.md) —— 每层解决什么问题、职责边界、怎么改
 - [二次开发指南](secondary-development.md) —— 怎么写厂商实现、怎么接自有数据源
-- [部署指南](deployment-guide.md) —— 怎么部署上线
+- [部署手册](deployment-runbook.md) —— 怎么部署上线
 - [已知限制清单](known-limitations.md) —— 本期不覆盖什么
 - [架构方案 §A.0](agent-platform/AI原生应用17层架构落地方案.md) —— 分层 ≠ 部署单元

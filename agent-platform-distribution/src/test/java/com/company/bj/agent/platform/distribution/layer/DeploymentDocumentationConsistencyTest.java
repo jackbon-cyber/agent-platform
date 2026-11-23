@@ -26,7 +26,17 @@ import org.junit.jupiter.api.Test;
  */
 class DeploymentDocumentationConsistencyTest {
 
-    /** 部署指南文件名。 */
+    /** 部署手册文件名 —— 部署说明的主文档。 */
+    private static final String DEPLOYMENT_RUNBOOK_NAME = "deployment-runbook.md";
+
+    /**
+     * 部署指南文件名 —— 已并入部署手册，仅作为入口页保留。
+     *
+     * <p><b>为什么仍要守它</b>：
+     * 它虽然只剩一个指针，但指针本身会失效 ——
+     * 若部署手册被改名或移走，入口页就会指向不存在的文件，
+     * 而读者只能靠点击才发现。守护的成本是一次文件读取。
+     */
     private static final String DEPLOYMENT_GUIDE_NAME = "deployment-guide.md";
 
     /** 已知限制清单文件名。 */
@@ -77,10 +87,10 @@ class DeploymentDocumentationConsistencyTest {
     @Test
     @DisplayName("部署文档提到的配置键真实存在")
     void documentedConfigKeyExists() throws IOException {
-        String guide = read(DEPLOYMENT_GUIDE_NAME);
+        String runbook = read(DEPLOYMENT_RUNBOOK_NAME);
 
-        assertThat(guide).contains("agent-platform.deployment-profile");
-        assertThat(guide).contains("AGENT_PLATFORM_DEPLOYMENT_PROFILE");
+        assertThat(runbook).contains("agent-platform.deployment-profile");
+        assertThat(runbook).contains("AGENT_PLATFORM_DEPLOYMENT_PROFILE");
 
         // 配置属性类确实提供该键的读取方法。
         assertThat(com.company.bj.agent.platform.core.port.DeploymentProfile.values())
@@ -91,15 +101,30 @@ class DeploymentDocumentationConsistencyTest {
     @Test
     @DisplayName("部署文档提到的类名在源码中真实存在")
     void documentedTypesExistInSource() throws IOException {
-        String guide = read(DEPLOYMENT_GUIDE_NAME);
+        String runbook = read(DEPLOYMENT_RUNBOOK_NAME);
 
         for (String typeName : new String[] {
                 "DeploymentManifest",
                 "DeploymentUnitProjection",
                 "PortContractGate",
                 "LayerDependencyGuard"}) {
-            assertThat(guide).contains(typeName);
+            assertThat(runbook).contains(typeName);
         }
+    }
+
+    @Test
+    @DisplayName("旧的部署指南指向部署手册 —— 入口不悬空")
+    void legacyGuidePointsAtRunbook() throws IOException {
+        String legacyGuide = read(DEPLOYMENT_GUIDE_NAME);
+
+        assertThat(legacyGuide)
+                .as("旧指南已并入部署手册，入口页必须指向它 —— 否则读者点进去才发现是死链")
+                .contains(DEPLOYMENT_RUNBOOK_NAME);
+
+        // 指向的目标必须真的存在 —— 入口页本身也要被守护。
+        assertThat(documentationRoot().resolve(DEPLOYMENT_RUNBOOK_NAME))
+                .as("部署手册必须存在")
+                .exists();
     }
 
     @Test
@@ -142,10 +167,10 @@ class DeploymentDocumentationConsistencyTest {
     @Test
     @DisplayName("部署文档的分层表与实现的允许依赖集一致")
     void documentedLayerTableMatchesImplementation() throws IOException {
-        String guide = read(DEPLOYMENT_GUIDE_NAME);
+        String runbook = read(DEPLOYMENT_RUNBOOK_NAME);
 
         // 文档里的 L0-L4 表格必须与实现的允许依赖集对得上。
-        assertThat(guide).contains("L0").contains("L1").contains("L2").contains("L3").contains("L4");
+        assertThat(runbook).contains("L0").contains("L1").contains("L2").contains("L3").contains("L4");
         assertThat(LayerDependencyGuard.allowedTargetLevels(LayerDependencyGuard.LEVEL_CORE))
                 .as("L1 允许依赖 L0 与 L2 —— core 需要框架实现的出口")
                 .containsExactlyInAnyOrder(

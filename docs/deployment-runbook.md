@@ -83,10 +83,15 @@ docker compose up -d
 > **首次构建耗时提示**：会先拉取 `maven:3.9-eclipse-temurin-21` 与
 > `eclipse-temurin:21-jre-jammy` 两个基础镜像。若你的网络较慢或走企业代理，
 > 这一步可能需要数十分钟 —— 它在下载镜像，不是在编译。
-> 镜像到手后，构建本身很快：构建上下文约 6 MB（仓库根的 `.dockerignore`
+> 镜像到手后，构建本身很快：构建上下文约 6 MB（`agent-platform/.dockerignore`
 > 已排除编译产物与无关文件），传输耗时可忽略。
 > 想先确认上下文没问题，可执行 `docker compose build --progress=plain`，
 > 看 `transferring context` 那一行 —— 它应当在 1 MB 以内。
+>
+> **构建上下文说明**：编排文件的 `context: ..` 指向 `agent-platform/` 目录本身，
+> 与两个 Dockerfile 里的 `COPY pom.xml ./pom.xml` 相对应 ——
+> 少一层（仓库根）或多一层都会让 COPY 找不到源。`.dockerignore` 也在同一层，
+> 因此排除清单随仓库版本化。
 
 编排文件 `docker-compose.yml` 用 `depends_on: condition: service_healthy` 把启动顺序写死：
 
@@ -380,11 +385,29 @@ compose 文件里 `BI_ALLOW_PLAINTEXT_SECRETS: "true"` **只适用于演示**。
 
 平台对此有**装配期门禁**（见 [接入手册 §六](onboarding-guide.md)）。
 
+门禁的用法是「先登记已通过契约测试的实现，再装配」：
+
+```java
+PortContractGate gate = new PortContractGate();
+DefaultPortRegistry registry = new DefaultPortRegistry(gate);
+
+// 契约测试跑完，登记「哪个实现通过了断言」
+gate.markVerified("message.bus", "message.bus.kafka");
+
+// 装配时：未通过契约测试的实现不得进入装配
+PortAssemblyResolver resolver = new PortAssemblyResolver(registry, gate);
+```
+
+> **注意**：`DefaultPortRegistry` 的无参构造**不启用**门禁 ——
+> 那会让每个单测都不得不先登记「已验证」，
+> 门禁会变成噪音，久而久之就被绕过。
+> 门禁由**生产装配路径**显式启用。
+
 ### 4.6 端口解析尚未接入生产路径
 
 > **当前状态说明（请如实告知运维）**：
 > 端口契约（`spi`）、实现（`adapter`）、解析（`core`）三段式已完整落地，
-> 13 个端口共 30 个实现，每个都跑过契约测试。
+> **15 个端口共 36 个实现**，每个实现都跑过对应端口的契约测试。
 > 但**生产装配路径尚未挂载端口注册表** —— 目前所有端口实现走的是各自的默认装配，
 > 不能通过配置切换。生产上若依赖某个特定厂商实现，需在代码侧注册。
 

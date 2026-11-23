@@ -12,6 +12,7 @@ import com.company.bj.agent.platform.adapter.eval.local.LocalEvalDatasetAdapter;
 import com.company.bj.agent.platform.adapter.eval.local.RuleEvalJudgeAdapter;
 import com.company.bj.agent.platform.adapter.intent.fallback.FallbackIntentResolver;
 import com.company.bj.agent.platform.adapter.intent.rule.RuleTableIntentResolver;
+import com.company.bj.agent.platform.adapter.knowledge.chroma.ChromaRetrieverAdapter;
 import com.company.bj.agent.platform.adapter.knowledge.http.HttpRetrievalAdapter;
 import com.company.bj.agent.platform.adapter.knowledge.local.InMemoryRetrieverAdapter;
 import com.company.bj.agent.platform.adapter.knowledge.local.LocalLexicalRetrieverAdapter;
@@ -21,6 +22,7 @@ import com.company.bj.agent.platform.adapter.memory.pgvector.PgVectorSemanticMem
 import com.company.bj.agent.platform.adapter.message.file.FileMessageBus;
 import com.company.bj.agent.platform.adapter.message.kafka.KafkaMessageBus;
 import com.company.bj.agent.platform.adapter.message.memory.InMemoryMessageBus;
+import com.company.bj.agent.platform.adapter.message.rocketmq.RocketMqMessageBus;
 import com.company.bj.agent.platform.adapter.metrics.http.PrometheusMetricsSourceAdapter;
 import com.company.bj.agent.platform.adapter.metrics.local.LocalMetricsSourceAdapter;
 import com.company.bj.agent.platform.adapter.model.fixed.FixedResponseModelProvider;
@@ -79,7 +81,8 @@ public final class ContractVerificationCatalog {
             java.util.Map.entry("message.bus", List.of(
                     InMemoryMessageBus.IMPLEMENTATION_ID,
                     FileMessageBus.IMPLEMENTATION_ID,
-                    KafkaMessageBus.IMPLEMENTATION_ID)),
+                    KafkaMessageBus.IMPLEMENTATION_ID,
+                    RocketMqMessageBus.IMPLEMENTATION_ID)),
             java.util.Map.entry("orchestration.subagent", List.of(
                     InProcessSubAgentExecutor.IMPLEMENTATION_ID,
                     FallbackSubAgentExecutor.IMPLEMENTATION_ID)),
@@ -95,7 +98,8 @@ public final class ContractVerificationCatalog {
             java.util.Map.entry("knowledge.retriever", List.of(
                     InMemoryRetrieverAdapter.IMPLEMENTATION_ID,
                     LocalLexicalRetrieverAdapter.IMPLEMENTATION_ID,
-                    HttpRetrievalAdapter.IMPLEMENTATION_ID)),
+                    HttpRetrievalAdapter.IMPLEMENTATION_ID,
+                    ChromaRetrieverAdapter.IMPLEMENTATION_ID)),
             java.util.Map.entry("memory.semantic", List.of(
                     InMemorySemanticMemoryAdapter.IMPLEMENTATION_ID,
                     Mem0SemanticMemoryAdapter.IMPLEMENTATION_ID,

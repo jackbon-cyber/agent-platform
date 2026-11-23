@@ -7,6 +7,7 @@ import com.company.bj.agent.platform.adapter.contract.ContractVerificationRegist
 import com.company.bj.agent.platform.adapter.message.file.FileMessageBus;
 import com.company.bj.agent.platform.adapter.message.kafka.KafkaMessageBus;
 import com.company.bj.agent.platform.adapter.message.memory.InMemoryMessageBus;
+import com.company.bj.agent.platform.adapter.message.rocketmq.RocketMqMessageBus;
 import com.company.bj.agent.platform.spi.message.MessageBusPort;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -94,13 +95,14 @@ class MessageBusContractTest {
     /**
      * 本契约测试验证过的实现标识。
      *
-     * <p>Kafka 实现依赖真实 broker，在集成测试类里跑（调用的是<b>同一份</b>断言），
+     * <p>Kafka 与 RocketMQ 实现依赖真实 broker，在集成测试类里跑（调用的是<b>同一份</b>断言），
      * 因此一并登记 —— 门禁要认的是「通过了契约断言」，而不是「在哪个测试类里跑的」。
      */
     private static final List<String> VERIFIED_IMPLEMENTATION_IDS = List.of(
             InMemoryMessageBus.IMPLEMENTATION_ID,
             FileMessageBus.IMPLEMENTATION_ID,
-            KafkaMessageBus.IMPLEMENTATION_ID);
+            KafkaMessageBus.IMPLEMENTATION_ID,
+            RocketMqMessageBus.IMPLEMENTATION_ID);
 
     /**
      * 全部消息总线实现 —— 新增实现只需在这里加一条。

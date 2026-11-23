@@ -4,16 +4,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.company.bj.agent.platform.adapter.contract.ContractVerificationRegistry;
 import com.company.bj.agent.platform.adapter.contract.KnowledgeRetrieverContract;
+import com.company.bj.agent.platform.adapter.knowledge.chroma.ChromaFakeServer;
+import com.company.bj.agent.platform.adapter.knowledge.chroma.ChromaRetrieverAdapter;
 import com.company.bj.agent.platform.adapter.knowledge.http.HttpRetrievalAdapter;
 import com.company.bj.agent.platform.adapter.knowledge.http.KnowledgeServiceClient;
 import com.company.bj.agent.platform.adapter.knowledge.local.InMemoryRetrieverAdapter;
 import com.company.bj.agent.platform.adapter.knowledge.local.LocalLexicalRetrieverAdapter;
 import com.company.bj.agent.platform.spi.knowledge.KnowledgeRetrieverPort;
 import com.company.bj.agent.platform.spi.knowledge.RetrievalHit;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,8 +52,41 @@ class KnowledgeRetrieverContractTest {
         for (String implementationId : List.of(
                 InMemoryRetrieverAdapter.IMPLEMENTATION_ID,
                 LocalLexicalRetrieverAdapter.IMPLEMENTATION_ID,
-                HttpRetrievalAdapter.IMPLEMENTATION_ID)) {
+                HttpRetrievalAdapter.IMPLEMENTATION_ID,
+                ChromaRetrieverAdapter.IMPLEMENTATION_ID)) {
             ContractVerificationRegistry.markVerified("knowledge.retriever", implementationId);
+        }
+    }
+
+    /**
+     * Chroma 协议级桩服务端 —— 契约断言需要一个「说得通」的 Chroma 协议端。
+     *
+     * <p><b>为什么用桩服务端而不是真实 Chroma</b>：
+     * 契约断言的对象是「适配器把服务响应翻译成检索命中」这段逻辑，
+     * 服务端的检索质量由 Chroma 自己负责。
+     * 但<b>协议形态</b>（路径、方法、字段名、响应结构）恰恰是最容易错的地方 ——
+     * 所以这里起一个<b>真实 HTTP 服务端</b>复刻 Chroma v2 报文，
+     * 而不是把 HTTP 客户端 mock 掉（mock 掉就等于把协议验证删了）。
+     */
+    private ChromaFakeServer chromaServer;
+
+    /**
+     * 启动 Chroma 桩服务端。
+     *
+     * @throws IOException 端口绑定失败时抛出
+     */
+    @org.junit.jupiter.api.BeforeAll
+    void startChromaServer() throws IOException {
+        chromaServer = new ChromaFakeServer();
+    }
+
+    /**
+     * 停止 Chroma 桩服务端。
+     */
+    @org.junit.jupiter.api.AfterAll
+    void stopChromaServer() {
+        if (chromaServer != null) {
+            chromaServer.close();
         }
     }
 
@@ -79,7 +116,10 @@ class KnowledgeRetrieverContractTest {
                         inMemoryFixture()),
                 Arguments.of(
                         "HttpRetrievalAdapter（生产实现）",
-                        httpFixture()));
+                        httpFixture()),
+                Arguments.of(
+                        "ChromaRetrieverAdapter（生产实现 · 向量库协议）",
+                        chromaFixture()));
     }
 
     /**
@@ -117,6 +157,28 @@ class KnowledgeRetrieverContractTest {
         return new KnowledgeRetrieverContract.Fixture(
                 new HttpRetrievalAdapter(new FixedDocumentClient(), VECTOR_DIMENSION),
                 new HttpRetrievalAdapter(new EmptyDocumentClient(), VECTOR_DIMENSION));
+    }
+
+    /**
+     * 构造 Chroma 实现的数据夹具。
+     *
+     * <p><b>数据准备方式</b>：写入一段已知文档到桩服务端，
+     * 再用一个「干净实例」作为对照 —— 对照实例与已写入实例指向<b>同一套集合</b>，
+     * 因此「干净」指的是<b>适配器自身没有本地缓存</b>，而不是「服务端没有数据」。
+     *
+     * @return 数据夹具
+     */
+    private KnowledgeRetrieverContract.Fixture chromaFixture() {
+        ChromaRetrieverAdapter populated = ChromaFakeServer.adapterFor(
+                chromaServer.baseUri(), VECTOR_DIMENSION);
+        populated.index(KnowledgeRetrieverContract.KNOWLEDGE_ID, List.of(
+                new com.company.bj.agent.platform.spi.knowledge.KnowledgeDocument(
+                        "contract-source",
+                        KnowledgeRetrieverContract.SNIPPET_TEXT,
+                        Map.of())));
+        ChromaRetrieverAdapter clean = ChromaFakeServer.adapterFor(
+                chromaServer.baseUri(), VECTOR_DIMENSION);
+        return new KnowledgeRetrieverContract.Fixture(populated, clean);
     }
 
     /**

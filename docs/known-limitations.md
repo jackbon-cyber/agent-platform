@@ -111,6 +111,8 @@
 | **BI 应用的澄清多轮** | 澄清轮次上限与兜底路由已在契约层定义（`IntentResolverPort.Constants.CLARIFICATION_THRESHOLD`），BI 应用的完整多轮会话编排尚未实现 |
 | **演示环境的密钥管理** | Docker Compose 演示使用明文口令并设置了 `BI_ALLOW_PLAINTEXT_SECRETS=true`；**生产部署必须接入密钥管理服务** |
 | **单库多 schema** | 演示脚本使用单库 `agent_platform_bi`；生产建议按租户或业务域分库，schema 级隔离未实现 |
+| **消息总线在运行期尚未接入装配** | `MessageBusPort` 的四个实现（内存 / 文件 / Kafka / RocketMQ）都通过同一份 `MessageBusContract` 断言，且已被登记进契约验证清单与装配期门禁；但 `agent-platform-core` 与 `agent-platform-server` 的<b>主源码中没有消息总线的装配点</b>，实现未被任何生产路径实例化。因此 Docker Compose 里的 `BI_MESSAGE_BUS_TYPE` 等四个环境变量目前<b>没有读取点</b>，「换消息队列只改 adapter」这件事目前只兑现到<b>契约层与适配层</b>，尚未到装配层 |
+| **全量反应堆验证需要足够内存** | 本期的集成测试会真实拉起 Kafka broker、RocketMQ broker 与 PostgreSQL+pgvector 三类容器，每个容器内都是 JVM 或数据库进程；同时还有 surefire 的 fork 进程。在<b>物理内存低于约 8GB</b> 的机器上，全量并发跑 adapter 模块会被 OOM killer 终止，表现为「构建无输出地中断」而非明确的失败信息。**规避方式**：分模块验证（`mvn -pl <模块> test`），或错开时间跑多个容器型集成测试。本机实测：adapter 模块单独跑 381 条用例全绿（0 失败 0 跳过），全量并发时因内存不足被终止 |
 
 ---
 

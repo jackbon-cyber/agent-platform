@@ -80,6 +80,14 @@ cd agent-platform/agent-platform-bi/docker
 docker compose up -d
 ```
 
+> **首次构建耗时提示**：会先拉取 `maven:3.9-eclipse-temurin-21` 与
+> `eclipse-temurin:21-jre-jammy` 两个基础镜像。若你的网络较慢或走企业代理，
+> 这一步可能需要数十分钟 —— 它在下载镜像，不是在编译。
+> 镜像到手后，构建本身很快：构建上下文约 6 MB（仓库根的 `.dockerignore`
+> 已排除编译产物与无关文件），传输耗时可忽略。
+> 想先确认上下文没问题，可执行 `docker compose build --progress=plain`，
+> 看 `transferring context` 那一行 —— 它应当在 1 MB 以内。
+
 编排文件 `docker-compose.yml` 用 `depends_on: condition: service_healthy` 把启动顺序写死：
 
 ```
@@ -397,6 +405,7 @@ compose 文件里 `BI_ALLOW_PLAINTEXT_SECRETS: "true"` **只适用于演示**。
 | 装配报「定义声明了端口选择，但装配未接入端口注册表」 | 生产路径尚未挂载端口注册表 | 见 §4.6 |
 | 改了 pom 的依赖方向后构建失败 | Enforcer 或分层守护拦住了 | 这是预期行为 —— 依赖方向是硬约束 |
 | 沙箱装配失败 | Docker daemon 与 K8s 集群都不可达 | 启动 Docker 服务，或检查 kubeconfig |
+| `docker compose build` 长时间无输出 | 在下载基础镜像（`maven:3.9-eclipse-temurin-21`、`eclipse-temurin:21-jre-jammy`），不是卡死 | `docker compose build --progress=plain` 看进度；若卡在 `transferring context` 且数值很大，说明 `.dockerignore` 失效了 —— 正常应在 1 MB 以内 |
 
 ---
 

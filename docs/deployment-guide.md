@@ -210,6 +210,8 @@ PortAssemblyResolver resolver = new PortAssemblyResolver(registry, gate);
 
 ## 相关文档
 
+- [部署手册（手把手）](deployment-runbook.md) —— 从零把平台跑起来的完整过程
+- [接入手册](onboarding-guide.md) —— 怎么在工程里用上 17 层能力
 - [架构方案 §A.0 分层 ≠ 部署单元](agent-platform/AI原生应用17层架构落地方案.md)
 - [ADR-0007 分层实现与部署单元是两个独立维度](adr/ADR-0007-layering-vs-deployment-unit.md)
 - [已知限制清单](known-limitations.md)

@@ -1,0 +1,61 @@
+# =====================================================================
+# Docker 构建上下文排除清单
+#
+# 【为什么需要它】
+# 构建上下文是「发送给 Docker daemon 的目录内容」——
+# 不是「构建真正用到的内容」。
+# 没有这份清单时，每次 docker compose build 都会把整个目录树传给 daemon，
+# 包括多 hundred MB 的编译产物与与本镜像无关的目录。
+# 表现是「构建卡在第一步很久」，而 Docker 并不报错 ——
+# 它只是忠实地在传数据。
+#
+# 【为什么不放在仓库的上一级】
+# 构建上下文根目录决定 .dockerignore 的生效位置。
+# 本仓库根目录同时也是 Dockerfile 里 COPY 的相对基准，
+# 把排除清单放在仓库内才能随代码一起版本化，
+# 避免「换台机器就忘了排除规则」。
+#
+# 【规则的组织方式】
+# 排除「与构建无关的目录」优先于「按后缀排除」——
+# 后缀规则容易误伤（例如 *.md 会把 Dockerfile 需要的
+# src/main/resources 下的文档资源也排掉）。
+# =====================================================================
+
+# ===== 编译产物 =====
+# Maven 与 Gradle 的输出目录 ——
+# Dockerfile 自己在 builder 阶段重新构建，绝不需要宿主机上的旧产物。
+target/
+build/
+surefire-reports/
+*.jar
+!**/src/**/*.jar
+
+# ===== IDE 与编辑器 =====
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.classpath
+.project
+.settings/
+
+# ===== 版本控制 =====
+.git/
+.gitattributes
+.gitignore
+.github/
+
+# ===== 本地工具与临时目录 =====
+.cursor/
+.superpowers/
+*.log
+*.tmp
+*.bak
+.verify-*/
+verify-*/
+
+# ===== 操作系统 =====
+.DS_Store
+Thumbs.db
+desktop.ini

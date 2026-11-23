@@ -22,7 +22,11 @@ param(
     # 平台服务健康检查地址
     [string] $PlatformHealthUrl = 'http://localhost:8080/actuator/health/readiness',
     # BI 应用健康检查地址
-    [string] $BiHealthUrl = 'http://localhost:8081/actuator/health/readiness',
+    # 用应用自己的 /api/bi/health 而不是 actuator ——
+    # BI 模块只依赖 spring-boot-starter-web，没有 actuator starter，
+    # 探测 actuator 端点必然 404，会把「服务正常」误报成「服务不可用」。
+    # 而 /api/bi/health 会返回口径版本，因此顺带验证了「本体加载成功」。
+    [string] $BiHealthUrl = 'http://localhost:8081/api/bi/health',
     # PostgreSQL 容器名
     [string] $PostgresContainer = 'agent-platform-postgres'
 )

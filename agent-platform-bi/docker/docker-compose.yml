@@ -104,8 +104,21 @@ services:
   # -------------------------------------------------------------------
   platform:
     build:
-      # 构建上下文是 agent-platform 仓库根目录 —— Dockerfile 需要访问同仓库的模块
-      context: ..
+      # 构建上下文是 <b>agent-platform 仓库根目录</b>
+      # （本文件位于 agent-platform-bi/docker/，故为 ../..）。
+      #
+      # 【为什么是仓库根而不是更上层】
+      # 上下文根目录决定两件事：
+      # <ul>
+      #   <li>Dockerfile 里 COPY 的相对路径基准；</li>
+      #   <li>仓库根的 {@code .dockerignore} 是否生效 ——
+      #       排除清单只对「上下文根目录」起作用。</li>
+      # </ul>
+      # 放到更上层（工作区根）虽然也能让 COPY 找到源码，
+      # 但会把整个工作区（多个无关项目、数 GB 内容）当作上下文传给 daemon，
+      # 且排除清单无法随仓库版本化 —— 每台机器都得重新踩一遍。
+      # 留在仓库根，既能用上 .dockerignore，也让排除规则随代码走。
+      context: ../..
       dockerfile: agent-platform-server/Dockerfile
     container_name: agent-platform-server
     depends_on:
@@ -151,8 +164,10 @@ services:
   # -------------------------------------------------------------------
   bi:
     build:
-      # 构建上下文是 agent-platform 仓库根目录 —— Dockerfile 需要访问同仓库的模块
-      context: ..
+      # 构建上下文与 platform 一致：agent-platform 仓库根目录。
+      # 原因见 platform 服务的注释 —— 既要能用上仓库根的 .dockerignore，
+      # 又要让 Dockerfile 的 COPY 路径以仓库根为基准。
+      context: ../..
       dockerfile: agent-platform-bi/Dockerfile
     container_name: agent-platform-bi
     depends_on:

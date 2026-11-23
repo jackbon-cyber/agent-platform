@@ -10,7 +10,7 @@
 # 应用进程用 root 跑，等于把这道防线主动拆掉。
 #
 # 【构建】
-#   docker build -f agent-platform/agent-platform-bi/Dockerfile -t agent-platform-bi:0.1.0 .
+#   docker build -f agent-platform-bi/Dockerfile -t agent-platform-bi:0.1.0 .
 #   （上下文为仓库根目录，因为需要访问同仓库的 spi/adapter 模块）
 # =====================================================================
 
@@ -22,22 +22,22 @@ FROM maven:3.9-eclipse-temurin-21 AS builder
 WORKDIR /build
 
 # 先只拷贝 pom，利用 Docker 层缓存 —— 依赖未变时不重复下载
-COPY agent-platform/pom.xml ./agent-platform/pom.xml
-COPY agent-platform/agent-platform-bom/pom.xml ./agent-platform/agent-platform-bom/pom.xml
-COPY agent-platform/agent-platform-spi/pom.xml ./agent-platform/agent-platform-spi/pom.xml
-COPY agent-platform/agent-platform-spec/pom.xml ./agent-platform/agent-platform-spec/pom.xml
-COPY agent-platform/agent-platform-adapter/pom.xml ./agent-platform/agent-platform-adapter/pom.xml
-COPY agent-platform/agent-platform-core/pom.xml ./agent-platform/agent-platform-core/pom.xml
-COPY agent-platform/agent-platform-runtime/pom.xml ./agent-platform/agent-platform-runtime/pom.xml
-COPY agent-platform/agent-platform-bi/pom.xml ./agent-platform/agent-platform-bi/pom.xml
+COPY pom.xml ./pom.xml
+COPY agent-platform-bom/pom.xml ./agent-platform-bom/pom.xml
+COPY agent-platform-spi/pom.xml ./agent-platform-spi/pom.xml
+COPY agent-platform-spec/pom.xml ./agent-platform-spec/pom.xml
+COPY agent-platform-adapter/pom.xml ./agent-platform-adapter/pom.xml
+COPY agent-platform-core/pom.xml ./agent-platform-core/pom.xml
+COPY agent-platform-runtime/pom.xml ./agent-platform-runtime/pom.xml
+COPY agent-platform-bi/pom.xml ./agent-platform-bi/pom.xml
 
 # 用一个不依赖模块源码的空项目预热依赖 —— 让依赖层独立于源码层
-RUN mvn -f agent-platform/pom.xml -q dependency:go-offline -B || true
+RUN mvn -f pom.xml -q dependency:go-offline -B || true
 
 # 拷贝全部源码并打包
-COPY agent-platform ./agent-platform
-RUN mvn -f agent-platform/pom.xml -pl agent-platform-bi -am \
-        package -DskipTests -B
+COPY . ./
+RUN mvn -f pom.xml -pl agent-platform-bi -am \
+    package -DskipTests -B
 
 # ---------------------------------------------------------------------
 # 运行阶段
@@ -52,11 +52,11 @@ WORKDIR /app
 
 # 从构建阶段取成品
 # 注意是 -exec 胖包 —— 可执行包挂 exec classifier，主构件保持为普通 jar
-COPY --from=builder /build/agent-platform/agent-platform-bi/build/agent-platform-bi-*-exec.jar /app/app.jar
+COPY --from=builder /build/agent-platform-bi/build/agent-platform-bi-*-exec.jar /app/app.jar
 
 # 本体资源随镜像分发 —— BI 应用启动时从 classpath 加载本体定义
 # （同时保留 /app/ontology 目录，供生产环境挂载外部本体覆盖）
-COPY --from=builder /build/agent-platform/agent-platform-bi/src/main/resources/ontology /app/ontology
+COPY --from=builder /build/agent-platform-bi/src/main/resources/ontology /app/ontology
 
 RUN chown -R appuser:appgroup /app
 

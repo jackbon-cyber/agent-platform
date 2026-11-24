@@ -465,11 +465,13 @@ export OPENAI_API_KEY=sk-xxx
 > 不需要任何厂商凭据。平台自己的 e2e 测试就是这么做的
 > （注册 `openai:e2e-test-model` 替身）。
 >
-> **但要知道平台的「降级模型」目前用不上**：平台自己的
-> `fixed` 降级实现（`FixedResponseModelProvider`）与 `HttpModelProvider`
-> 实现的是**平台自己的 `ModelProviderPort`**，
-> 而智能体执行走的是**框架的 `ModelRegistry`** ——
-> 这两条通路目前**没有桥接**，平台侧的自有模型实现还没接到执行路径上。
+> **平台的「降级模型」现在接上了**：
+> 平台在 `model.provider` 端口下有生产实现（`HttpModelProvider`，
+> 可配 base URL 与 `Authorization` 头）与降级实现
+> （`FixedResponseModelProvider`，声明 `degraded=true`）。
+> 装配期若选中了 `model.provider` 端口，
+> 平台会把它们接到智能体的执行路径上 ——
+> 模型服务不可用时返回**降级响应**而不是直接失败。
 > 详见 [已知限制清单](known-limitations.md)。
 
 **本节做完了应该看到**：`mvn agent:run -Dagent.input="..."` 输出模型的真实回应。
@@ -658,15 +660,41 @@ CREATE INDEX IF NOT EXISTS ix_agent_platform_knowledge_document_embedding
 | `knowledge.retriever` | `pgvector` · `chroma` · `http` | `in-memory` · `local-lexical` |
 | `memory.semantic` | `pgvector` · `mem0` | `in-memory` |
 
-> **当前限制**：端口解析**尚未接入生产装配路径** ——
-> 在 `agent.yaml` 里写 `integrations[].ports` 点名实现，当前会得到装配期失败：
-> 「定义声明了端口选择，但装配未接入端口注册表」。
->
-> 这**不是你的配置写错了** —— 是平台侧的接线还没做完。
-> 平台选择「明确失败」而不是「静默忽略」，正是为了不让这个问题变成谜题。
->
-> 现阶段换实现要**改代码**：在 `adapter` 里新增实现，
-> 然后在装配侧把它注册为该端口的默认实现。
+**换实现由部署配置决定**，写在应用配置的 `agent-platform.ports.*`：
+
+```yaml
+agent-platform:
+  ports:
+    knowledge-retriever:
+      implementation: knowledge.retriever.pgvector
+      options:
+        knowledge.retriever.pgvector:
+          jdbc-url: ${VECTOR_JDBC_URL}
+          vector-dimension: "1536"
+    memory-semantic:
+      implementation: memory.semantic.pgvector
+      options:
+        memory.semantic.pgvector:
+          jdbc-url: ${MEMORY_JDBC_URL}
+```
+
+**三条要点**：
+
+1. **键名把端口标识的点号换成横线**：`knowledge-retriever` ↔ `knowledge.retriever`。
+2. **凭据走环境变量**：上面的 `${VECTOR_JDBC_URL}` 是变量名，值由运行环境注入。
+3. **向量维度必须与建表一致**：上面写 `"1536"`，
+   而建表脚本里是 `vector(1536)` —— 对不上会在装配期报「向量维度不匹配」。
+
+**配错了不会静默**：
+
+| 配置问题 | 现象 |
+|---|---|
+| 实现标识不存在 | 启动失败，消息含端口标识与实现标识 |
+| 实现缺必需参数 | 启动失败，消息列出缺哪个参数 |
+| 实现依赖不可达 | **切到降级实现**，快照标记 `degraded=true` |
+
+**降级能被审计**：装配快照记录每个端口的落点。
+「为什么这次装配用的是本地词法检索而不是 pgvector」，看快照就有答案。
 
 ### C.3 语义记忆（Mem0）
 
@@ -753,10 +781,18 @@ AgentAssembler assembler = AgentAssembler.create(registry);
 用了 `withAdapterBuilder()` 单一路径。
 用 `DefaultCapabilityWiring.registerInto` 注册默认能力。
 
-### 装配报「定义声明了端口选择，但装配未接入端口注册表」
+### 装配报「装配未接入端口注册表」
 
-生产路径尚未挂载端口注册表。改代码注册实现（见 §C.2）——
-这是**平台侧待接线项**，不是你的配置写错了。
+自建装配路径没挂载端口注册表。用 Starter 自动配置，
+或手工把 `DefaultPortRegistry` 传给 `DefaultCapabilityRegistry`。
+
+### 装配报「端口实现未注册」
+
+部署配置的实现标识拼错了。对照 §C.2 的实现全表核对标识。
+
+### 装配报「缺少必需参数」
+
+端口实现的依赖参数没配全。按报错列出的参数名补 `options`（见 §C.2）。
 
 ### 装配报「向量维度不匹配」
 

@@ -269,11 +269,43 @@ class CapabilityRegistryTest {
         AgentSpec spec = spec("skills");
         CapabilityAssembly assembly = registry.assemble(spec, TestContexts.root(spec));
 
-        // 能力在 apply 时就能看到最终生效的名称与模型
+        // 能力在 apply 时就能看到最终生效的名称与模型。
+        //
+        // 模型标识带厂商前缀 —— 框架按 "<厂商>:.+" 匹配厂商提供方，
+        // 不带前缀匹配不到任何提供方，装配期会失败。
         assertThat(capability.observedName()).isEqualTo("agent");
-        assertThat(capability.observedModel()).isEqualTo("gpt-4o");
+        assertThat(capability.observedModel()).isEqualTo("openai:gpt-4o");
         assertThat(((RecordingBuilder) assembly.builder()).name()).isEqualTo("agent");
-        assertThat(((RecordingBuilder) assembly.builder()).model()).isEqualTo("gpt-4o");
+        assertThat(((RecordingBuilder) assembly.builder()).model()).isEqualTo("openai:gpt-4o");
+    }
+
+    @Test
+    void shouldKeepExplicitModelPrefixInsteadOfConcatenatingProvider() {
+        // 用户显式写的前缀优先 —— 否则「声明的厂商」与「实际用的厂商」会静默不一致。
+        DefaultCapabilityRegistry registry = newRegistry();
+        registry.register(new RecordingCapability("skills"));
+
+        AgentSpec spec = specWithModel(new ModelSpec("openai", "dashscope:qwen-max", Map.of()), "skills");
+        CapabilityAssembly assembly = registry.assemble(spec, TestContexts.root(spec));
+
+        assertThat(((RecordingBuilder) assembly.builder()).model())
+                .as("已带前缀的标识必须原样使用，不重复拼接")
+                .isEqualTo("dashscope:qwen-max");
+    }
+
+    @Test
+    void shouldLeaveModelIdUnchangedWhenProviderIsBlank() {
+        // 两个来源都没有可用前缀时原样使用，交由框架报错 ——
+        // 平台不猜厂商。
+        DefaultCapabilityRegistry registry = newRegistry();
+        registry.register(new RecordingCapability("skills"));
+
+        AgentSpec spec = specWithModel(new ModelSpec("", "gpt-4o", Map.of()), "skills");
+        CapabilityAssembly assembly = registry.assemble(spec, TestContexts.root(spec));
+
+        assertThat(((RecordingBuilder) assembly.builder()).model())
+                .as("provider 为空时不得凭空拼出厂商前缀")
+                .isEqualTo("gpt-4o");
     }
 
     @Test
@@ -368,6 +400,31 @@ class CapabilityRegistryTest {
                 "Agent",
                 new Metadata("agent", "1.0.0", "描述", "owner"),
                 new ModelSpec("openai", "gpt-4o", Map.of()),
+                "基础提示词",
+                capabilities,
+                List.of(),
+                List.of(),
+                List.of(),
+                SessionPolicy.defaults());
+    }
+
+    /**
+     * 构造一份带指定模型声明的智能体定义 —— 用于验证模型标识的厂商前缀补全规则。
+     *
+     * @param model 模型声明
+     * @param capabilityIds 能力标识列表
+     * @return 智能体定义
+     */
+    private static AgentSpec specWithModel(ModelSpec model, String... capabilityIds) {
+        List<CapabilitySpec> capabilities = new ArrayList<>();
+        for (String id : capabilityIds) {
+            capabilities.add(new CapabilitySpec(id, Map.of()));
+        }
+        return new AgentSpec(
+                "v1",
+                "Agent",
+                new Metadata("agent", "1.0.0", "描述", "owner"),
+                model,
                 "基础提示词",
                 capabilities,
                 List.of(),

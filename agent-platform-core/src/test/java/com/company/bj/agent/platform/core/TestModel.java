@@ -18,14 +18,24 @@ import reactor.core.publisher.Flux;
  * 测试环境二者皆无。因此这里注册一个<b>只存在于测试期</b>的命名模型，
  * 让装配流程可以真正跑到框架侧而不依赖外部服务。
  *
+ * <p><b>为什么标识带厂商前缀</b>：平台装配时会把 {@code model.provider}
+ * 补成模型标识的前缀（框架按 {@code <厂商>:.+} 匹配厂商提供方），
+ * 因此替身必须以<b>同样的形态</b>注册 ——
+ * 否则测试里的模型标识与生产里的模型标识形态不一致，
+ * 测试就验证不了生产真实走的那条路径。
+ *
  * <p><b>位置说明</b>：本类位于 core 的<b>测试</b>源码中 ——
  * 框架类型不得出现在 core 的<b>主</b>源码中，
  * 这一点由 {@code CoreBoundaryTest} 扫描 {@code target/classes} 守护。
  */
 public final class TestModel implements Model {
 
-    /** 注册到 {@link ModelRegistry} 的模型标识。 */
-    static final String MODEL_NAME = "gpt-4o";
+    /**
+     * 注册到 {@link ModelRegistry} 的模型标识。
+     *
+     * <p>带厂商前缀，与平台装配后传给框架的标识形态一致。
+     */
+    static final String MODEL_NAME = "openai:gpt-4o";
 
     /**
      * 把本模型注册到框架的模型注册表。

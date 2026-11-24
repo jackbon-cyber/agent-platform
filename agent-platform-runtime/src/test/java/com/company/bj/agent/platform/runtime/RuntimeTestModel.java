@@ -22,8 +22,15 @@ import reactor.core.publisher.Flux;
  */
 final class RuntimeTestModel implements Model {
 
-    /** 注册到 {@link ModelRegistry} 的模型标识。 */
-    static final String MODEL_NAME = "gpt-4o";
+    /**
+     * 注册到 {@link ModelRegistry} 的模型标识。
+     *
+     * <p>带厂商前缀 —— 平台装配时会把 {@code model.provider}
+     * 补成模型标识的前缀（框架按 {@code <厂商>:.+} 匹配厂商提供方），
+     * 替身必须以<b>同样的形态</b>注册，否则测试里的标识形态
+     * 与生产真实走的路径不一致。
+     */
+    static final String MODEL_NAME = "openai:gpt-4o";
 
     /**
      * 把本模型注册到框架的模型注册表。

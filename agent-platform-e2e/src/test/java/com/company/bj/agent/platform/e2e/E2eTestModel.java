@@ -28,8 +28,14 @@ import reactor.core.publisher.Flux;
  */
 final class E2eTestModel implements Model {
 
-    /** 注册到框架模型注册表的模型标识。 */
-    static final String MODEL_NAME = "e2e-test-model";
+    /**
+     * 注册到框架模型注册表的模型标识。
+     *
+     * <p>带厂商前缀 —— 平台装配时会把 {@code model.provider} 补成前缀
+     * （框架按 {@code <厂商>:.+} 匹配厂商提供方），
+     * 替身必须以<b>同样的形态</b>注册，否则端到端链路验证的不是生产真实走的那条路径。
+     */
+    static final String MODEL_NAME = "openai:e2e-test-model";
 
     /**
      * 把本模型注册到框架的模型注册表。

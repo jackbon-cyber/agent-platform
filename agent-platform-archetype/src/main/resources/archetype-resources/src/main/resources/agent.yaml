@@ -40,10 +40,10 @@ metadata:
   owner: platform-team
 model:
   provider: openai
-  # <b>模型标识必须带厂商前缀</b>：平台把这一项原样传给框架，
-  # 而框架的厂商提供方按「<厂商>:.+」匹配（如 openai:.+）。
-  # 只写 gpt-4.1 匹配不到任何厂商提供方 —— 装配期就会失败。
-  # 常见取值：openai:gpt-4.1 / dashscope:qwen-max / deepseek:deepseek-chat
+  # <b>模型标识</b>：平台在装配期会按 provider 自动补厂商前缀
+  # （gpt-4.1 → openai:gpt-4.1），因此这里可以只写模型名。
+  # 已带前缀时以这里写的为准（如 dashscope:qwen-max），平台不重复拼接。
+  # 常见取值：gpt-4.1 / qwen-max / deepseek-chat
   # 对应的凭据环境变量：OPENAI_API_KEY / DASHSCOPE_API_KEY / ...
   model: ${defaultModel}
   parameters:

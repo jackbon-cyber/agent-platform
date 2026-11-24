@@ -422,31 +422,34 @@ mvn agent:package
 
 ### 模型标识必须带厂商前缀
 
-平台把定义里的 `model.model` **原样**传给框架（`DefaultCapabilityRegistry.applyIdentity`），
+平台把定义里的 `model.model` 传给框架（`DefaultCapabilityRegistry.applyIdentity`），
 框架据此在**厂商提供方**里匹配 —— 而每个厂商提供方的匹配规则都是
 `<厂商>:.+`（如 `openai:.+`、`dashscope:.+`）。
 
-> **结论**：`model.model` 要写成 **`openai:gpt-4.1`** 这样的**带前缀**形式。
-> 只写 `gpt-4.1` 匹配不到任何厂商提供方 —— 装配期就会失败。
->
-> `model.provider` 字段（`openai` / `dashscope` / …）是**平台自己的字段**，
-> 用于校验与留痕，**不参与框架侧的模型解析**。
+**平台会自动补前缀**：若 `model.model` 没带前缀，平台按 `model.provider` 补成
+`<provider>:<model>`。
 
-| `model.provider` | `model.model`（传给框架） | 读取的环境变量 |
+```yaml
+model:
+  provider: openai
+  model: gpt-4.1              # ← 可以不带前缀，平台补成 openai:gpt-4.1
+  parameters:
+    temperature: 0.2
+    maxTokens: 4096
+```
+
+> **已带前缀时以你写的为准**，平台不重复拼接 ——
+> 否则「声明的厂商」与「实际用的厂商」会静默不一致。
+> 想用非 `provider` 声明的厂商，就显式写全：`model: dashscope:qwen-max`。
+
+补全之后各厂商读取的环境变量：
+
+| `model.provider` | 补全后的标识 | 读取的环境变量 |
 |---|---|---|
 | `openai` | `openai:gpt-4.1` | `OPENAI_API_KEY` |
 | `dashscope` | `dashscope:qwen-max` | `DASHSCOPE_API_KEY` |
 | `deepseek` | `deepseek:deepseek-chat` | 对应厂商变量 |
 | `kimi` | `kimi:moonshot-v1-8k` | 对应厂商变量 |
-
-```yaml
-model:
-  provider: openai
-  model: openai:gpt-4.1        # ← 带前缀，否则装配期匹配不到厂商
-  parameters:
-    temperature: 0.2
-    maxTokens: 4096
-```
 
 ```bash
 export OPENAI_API_KEY=sk-xxx
@@ -460,10 +463,14 @@ export OPENAI_API_KEY=sk-xxx
 > **「不接真实厂商」怎么做**：框架的 `ModelRegistry.register(name, model)`
 > 允许注册**任意命名**的模型 —— 注册一个自建实现即可，
 > 不需要任何厂商凭据。平台自己的 e2e 测试就是这么做的
-> （注册 `e2e-test-model` 替身）。
-> 注意：平台的 `fixed` 降级实现是 **adapter 层的端口实现**，
-> 要在 `agent:run` 里用上它，得在装配侧把它注册进 `model.provider` 端口 ——
-> 当前 `agent:run` 走的是框架自带的模型注册表。
+> （注册 `openai:e2e-test-model` 替身）。
+>
+> **但要知道平台的「降级模型」目前用不上**：平台自己的
+> `fixed` 降级实现（`FixedResponseModelProvider`）与 `HttpModelProvider`
+> 实现的是**平台自己的 `ModelProviderPort`**，
+> 而智能体执行走的是**框架的 `ModelRegistry`** ——
+> 这两条通路目前**没有桥接**，平台侧的自有模型实现还没接到执行路径上。
+> 详见 [已知限制清单](known-limitations.md)。
 
 **本节做完了应该看到**：`mvn agent:run -Dagent.input="..."` 输出模型的真实回应。
 

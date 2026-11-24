@@ -373,8 +373,59 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
         }
         ModelSpec model = spec.model();
         if (model != null && model.model() != null && !model.model().isBlank()) {
-            builder.model(model.model());
+            builder.model(resolveModelId(model));
         }
+    }
+
+    /**
+     * 解析传给框架的模型标识。
+     *
+     * <p><b>为什么必须补厂商前缀</b>：框架按 {@code <厂商>:.+} 的形式匹配厂商提供方
+     * （如 {@code openai:.+}、{@code dashscope:.+}），只有<b>带前缀</b>的标识才匹配得到。
+     * 而 {@code model.provider} 是平台自己的字段 —— 平台从不把它拼到 {@code model.model} 前面，
+     * 于是定义里写 {@code model: gpt-4o} 会在装配期得到「模型未找到」，
+     * 而写 {@code model: openai:gpt-4o} 才对。
+     *
+     * <p><b>补全规则</b>：
+     * <ul>
+     *   <li>标识<b>已带</b>前缀（第一个冒号之前有内容）—— 原样使用，
+     *       不重复拼接。用户显式写的前缀优先于 {@code model.provider}，
+     *       否则「声明的厂商」与「实际用的厂商」会静默不一致；</li>
+     *   <li>标识<b>没有</b>前缀，而 {@code model.provider} 有值 —— 补成
+     *       {@code <provider>:<model>}；</li>
+     *   <li>两者都没有可用值 —— 原样使用，交由框架报错。</li>
+     * </ul>
+     *
+     * @param model 模型声明
+     * @return 传给框架的模型标识
+     */
+    private static String resolveModelId(ModelSpec model) {
+        String modelId = model.model().trim();
+        if (hasProviderPrefix(modelId)) {
+            return modelId;
+        }
+        String provider = model.provider();
+        if (provider == null || provider.isBlank()) {
+            return modelId;
+        }
+        String trimmedProvider = provider.trim();
+        // provider 里若已带冒号（如 "openai:gpt-4o"），它本身就是完整标识的前缀部分 ——
+        // 直接拼接会把标识拼坏，因此这种情况按「已带前缀」处理。
+        if (trimmedProvider.indexOf(':') >= 0) {
+            return modelId;
+        }
+        return trimmedProvider + ":" + modelId;
+    }
+
+    /**
+     * 判断模型标识是否已带厂商前缀。
+     *
+     * @param modelId 模型标识
+     * @return 带前缀时返回 {@code true}
+     */
+    private static boolean hasProviderPrefix(String modelId) {
+        int separator = modelId.indexOf(':');
+        return separator > 0 && separator < modelId.length() - 1;
     }
 
     /**

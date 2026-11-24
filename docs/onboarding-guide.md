@@ -5,6 +5,9 @@
 > **本手册只讲「怎么接」**。17 层每一层解决什么问题，看
 > [17 层逐层讲解](layers/README.md)；部署上线看 [部署手册](deployment-runbook.md)；
 > 写厂商适配器看 [二次开发指南](secondary-development.md)。
+>
+> **想一次跑通「部署 + 接入 + 调用」** —— 看
+> [操作手册](operations-manual.md)，它是端到端的完整路径。
 
 ---
 

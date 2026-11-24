@@ -152,6 +152,9 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 
 | 文档 | 内容 |
 |---|---|
+| **[docs/operations-manual.md](docs/operations-manual.md)** | **操作手册 —— 手把手：部署平台 → 接入自己的 AI Agent → 上线**（先看这份） |
+| [docs/onboarding-guide.md](docs/onboarding-guide.md) | 接入手册：十分钟接入 17 层能力（偏开发视角） |
+| [docs/deployment-runbook.md](docs/deployment-runbook.md) | 部署手册：裸机 / K8s 部署路线、生产注意事项、上线检查清单 |
 | [docs/layers/](docs/layers/) | 17 层逐层讲解：解决什么问题 / 职责边界 / 企业怎么改 + 常见坑 |
 | [docs/secondary-development.md](docs/secondary-development.md) | 二次开发：加一个端口实现 / 加一个业务 Skill / 接自有数据源 |
 | [docs/known-limitations.md](docs/known-limitations.md) | 本期不覆盖的能力与原因 |

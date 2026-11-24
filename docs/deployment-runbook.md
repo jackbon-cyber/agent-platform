@@ -5,6 +5,9 @@
 > **本手册只讲「怎么部署」**。开发接入看 [接入手册](onboarding-guide.md)；
 > 17 层每一层解决什么问题，看 [17 层逐层讲解](layers/README.md)；
 > 写厂商适配器看 [二次开发指南](secondary-development.md)。
+>
+> **第一次接触这套平台** —— 先看 [操作手册](operations-manual.md)，
+> 它把「部署 + 接入自己的 AI Agent」串成一条完整路径。
 
 ---
 

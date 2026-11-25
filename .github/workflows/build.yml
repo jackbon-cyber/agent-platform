@@ -1,0 +1,114 @@
+name: 构建与测试
+
+# 触发条件：
+#   push / PR  → 跑完整检查
+#   手动触发   → 可选跑集成测试
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_integration:
+        description: "是否运行容器集成测试（Kafka / RocketMQ / pgvector）"
+        type: boolean
+        default: false
+
+# 同一分支的新 push 取消上一个未完成的运行 —— 同一 PR 上连续推送时省 CI 时间
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MAVEN_OPTS: "-Xmx2g -Dfile.encoding=UTF-8"
+
+jobs:
+  build:
+    name: 构建与单元测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # 依赖缓存：首次构建之后，CI 只花时间在编译与测试上。
+      # 缓存键包含 pom.xml 的哈希 —— 依赖变了就重新下载，没变就复用。
+      - name: 缓存 Maven 依赖
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
+          restore-keys: ${{ runner.os }}-m2-
+
+      # 门禁 1：Enforcer 规则（厂商 SDK 禁令、分层依赖方向、Java 版本）
+      # 这一步独立于测试单独跑 —— 它的失败信息最明确，
+      # 与测试失败混在一起会让人先去找测试的问题。
+      - name: 构建（含 Enforcer 门禁）
+        run: mvn -B clean install -DskipTests
+
+      # 门禁 2：单元测试 + 契约测试
+      # Testcontainers 集成测试在没有 Docker 时会自动跳过，不算失败。
+      - name: 单元测试与契约测试
+        run: mvn -B test
+
+      # 门禁 3：端到端场景测试
+      - name: 端到端测试
+        run: mvn -B verify -pl agent-platform-e2e -am
+
+      # 门禁 4：制品可解析性
+      # 制品包必须能被 Maven 坐标解析 —— 这是「交付物可用」的最低要求。
+      - name: 校验制品包可被 Maven 坐标解析
+        run: mvn -B verify -pl agent-platform-distribution -am
+
+      - name: 上传构建报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: '**/target/surefire-reports/**'
+          retention-days: 7
+          if-no-files-found: ignore
+
+  integration:
+    name: 容器集成测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # 默认不跑 —— 需要 Docker daemon 与镜像拉取，耗时且吃资源。
+    # 手动触发时勾选，或在发版前用 workflow_dispatch 跑。
+    if: github.event_name == 'workflow_dispatch' && inputs.run_integration
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: 缓存 Maven 依赖
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-m2-int-${{ hashFiles('**/pom.xml') }}
+          restore-keys: ${{ runner.os }}-m2-
+
+      - name: 安装 Docker
+        uses: docker/setup-buildx-action@v3
+
+      # 真实拉起 Kafka / RocketMQ / pgvector 容器做契约测试。
+      # 这三个 broker 同时跑需要不少内存 —— 因此单独成一个 job，
+      # 不与单元测试抢资源（那正是本地 OOM 的成因）。
+      - name: 运行容器集成测试
+        run: mvn -B verify -Dtest='*IntegrationTest' -DfailIfNoTests=false

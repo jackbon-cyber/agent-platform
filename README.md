@@ -162,6 +162,98 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 
 ---
 
+## 参与贡献
+
+| 文件 | 内容 |
+|---|---|
+| [CONTRIBUTING.md](CONTRIBUTING.md) | **提 PR 指南** —— 三条硬约束、代码规范、测试要求、什么改动需要 ADR |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | 贡献者行为准则 |
+| [SECURITY.md](SECURITY.md) | 安全策略、漏洞报告通道、**平台保证什么 / 不保证什么** |
+| [LICENSE](LICENSE) | Apache License 2.0 |
+
+三条硬约束（违反会被 CI 拦下）：
+
+1. **端口契约只能加，不能改** —— 改它等于让所有下游实现方同时失效
+2. **厂商 SDK 只能出现在 `adapter/`** —— Enforcer + 字节码扫描**构建期**强制
+3. **降级必须显式** —— 静默降级比直接失败更危险
+
+---
+
+## 架构说明
+
+### 17 层能力与端口契约
+
+平台的每一层都对应**一组端口契约**，放在 `agent-platform-spi/`。
+业务代码只依赖契约，不依赖任何实现：
+
+| 层 | 端口标识 | 职责 | 生产实现 | 降级实现 |
+|---|---|---|---|---|
+| L01 | —（流量入口，非端口） | 流量入口与租户识别 | HTTP 入口 | 本地入口 |
+| L02 | —（Agent API，非端口） | Agent 对外 API | HTTP 适配 | 本地适配 |
+| L03 | `message.bus` | 异步消息 | Kafka / RocketMQ | 文件 / 内存 |
+| L04 | —（主编排，非端口） | 主智能体编排 | 进程内编排 | 降级编排 |
+| L05 | `orchestration.subagent` | 子智能体执行 | 进程内子智能体 | 降级执行器 |
+| L06 | `orchestration.skill` | 技能执行 | 内存技能执行 | 降级执行器 |
+| L07 | —（AI 网关，非端口） | 模型路由与降级链 | 降级链编排 | — |
+| L08 | `model.provider` | 模型补全 | HTTP（OpenAI 兼容） | 固定响应 |
+| L09 | `orchestration.mcp` | MCP 工具调用 | MCP 客户端 | 降级调用器 |
+| L10 | `knowledge.retriever`<br>`knowledge.indexer` | 知识检索与索引 | pgvector / Chroma / HTTP | 本地词形匹配 |
+| L11 | `memory.semantic` | 语义记忆 | pgvector / Mem0 | 内存语义记忆 |
+| L12 | `config.source` | 配置来源 | HTTP 配置源 | 文件配置源 |
+| L13 | `config.registry` | 注册中心 | HTTP 注册中心 | 本地注册表 |
+| L14 | `eval.dataset`<br>`eval.judge` | 评估 | 文件数据集 / HTTP 评审 | 本地数据集 / 规则评审 |
+| L15 | `security.threat` | 威胁扫描 | HTTP 扫描器 | 本地规则扫描 |
+| L16 | `audit.sink`<br>`metrics.source` | 审计与指标 | 文件审计 / Prometheus | 本地审计 / 本地指标 |
+| L17 | `intent.resolver` | 意图识别 | 规则表 | 兜底解析器 |
+
+> 表中的端口标识是 `agent-platform-spi/` 里的**契约常量**，
+> 例如 `ModelProviderPort.PORT_ID = "model.provider"`。
+> 标注「非端口」的层是**编排/入口层** —— 它们没有可替换的实现边界，
+> 因此不占端口。
+>
+> 逐层的详细讲解（解决什么问题 / 职责边界 / 企业怎么改 + 常见坑）见 **[docs/layers/](docs/layers/)**。
+
+### 三层分离
+
+```
+        spi                 ← 只放契约。零框架依赖、零厂商依赖
+         ↓
+     adapter               ← 只放实现。唯一允许引用厂商 SDK 的地方
+         ↓
+       core                 ← 只做装配与路由。不含业务实现
+         ↓
+   runtime / server / starter / maven-plugin   ← 三条生产装配路径
+```
+
+依赖方向**单向**，由 **Maven Enforcer 在构建期强制** ——
+违反分层不是「代码评审时被发现」，而是「构建失败」。
+
+### 装配期的四条原则
+
+1. **注册 ≠ 启用** —— 注册表里有全部能力，装配时只装配定义**显式声明过**的那几项
+2. **降级必须可见** —— 装配快照记录每个端口的落点，运行期暴露 `port.degraded` 指标
+3. **端口选择有四级优先级** —— 定义声明 → 部署配置 → 能力要求 → 端口默认
+4. **装配快照可追溯** —— 每次装配存下生效能力、模型、端口落点、时间
+
+### 关键设计决策（ADR）
+
+10 篇 ADR 记录了每个关键取舍的**选项 / 选定 / 理由 / 否决理由 / 代价**：
+
+| ADR | 决策 |
+|---|---|
+| [0001](docs/adr/ADR-0001-port-in-spi.md) | 端口契约放在 `spi` 层 |
+| [0002](docs/adr/ADR-0002-degradation-must-be-visible.md) | 每个端口必带降级实现，且降级显式可见 |
+| [0003](docs/adr/ADR-0003-capability-probing.md) | 能力按可用性探测，而非「可执行文件在 PATH 里」 |
+| [0004](docs/adr/ADR-0004-config-driven-implementation-selection.md) | 实现选择由配置驱动 |
+| [0005](docs/adr/ADR-0005-port-naming-convergence.md) | 端口命名收敛 |
+| [0006](docs/adr/ADR-0006-enforcer-vendor-ban.md) | 用 Enforcer 禁止厂商依赖泄漏 |
+| [0007](docs/adr/ADR-0007-layering-vs-deployment-unit.md) | 分层与部署单元分离 |
+| [0008](docs/adr/ADR-0008-ontology-reverse-extraction.md) | 本体反向提取 |
+| [0009](docs/adr/ADR-0009-bi-ontology-validation.md) | BI 本体校验 |
+| [0010](docs/adr/ADR-0010-xinchuang-abstract-only.md) | 信创只做抽象，不做具体适配 |
+
+---
+
 ## 项目结构
 
 ```

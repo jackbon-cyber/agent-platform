@@ -1,0 +1,67 @@
+name: 规范检查
+
+# 架构规范是**构建期**强制的（Enforcer + 字节码扫描），
+# 本工作流把它们前置到 PR 阶段 —— 让审查者在看代码之前
+# 就知道哪条硬约束被破了，而不是等 CI 红了才回头找。
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conventions:
+    name: 架构规范与依赖边界
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # 门禁 A：厂商 SDK 禁令 + 分层依赖方向 + Java 版本
+      # 这些规则写在 pom.xml 的 enforcer 规则集里，
+      # 因此「规范」与「实现」不会漂移 —— 改规则只能改 pom，改不了代码。
+      - name: Enforcer 规则检查
+        run: mvn -B -q enforcer:enforce -DskipTests
+
+      # 门禁 B：厂商依赖扫描
+      # 字节码级扫描比 Enforcer 的依赖树检查更严 ——
+      # 它能发现「传递依赖」带来的厂商类型泄漏。
+      - name: 厂商依赖字节码扫描
+        run: mvn -B test -pl agent-platform-spi,agent-platform-core -Dtest='*VendorDependencyGuard*,*Boundary*' -DfailIfNoTests=false
+
+      # 门禁 C：文档完整性
+      # 公开仓库缺 LICENSE / CONTRIBUTING 会被 GitHub 直接提示，
+      # 但「架构说明齐全」需要自己守 —— 缺了要显式失败。
+      - name: 检查 GitHub 标准件与架构文档齐全
+        run: |
+          set -e
+          missing=0
+          for f in LICENSE CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md README.md; do
+            if [ ! -f "$f" ]; then
+              echo "::error file=$f::缺少 $f"
+              missing=1
+            fi
+          done
+          # 架构说明：17 层逐层讲解 + ADR
+          layer_count=$(ls docs/layers/L*.md 2>/dev/null | wc -l)
+          adr_count=$(ls docs/adr/ADR-*.md 2>/dev/null | wc -l)
+          if [ "$layer_count" -lt 17 ]; then
+            echo "::error::层文档数量为 $layer_count，应为 17"
+            missing=1
+          fi
+          if [ "$adr_count" -lt 1 ]; then
+            echo "::error::缺少 ADR 文档"
+            missing=1
+          fi
+          exit $missing

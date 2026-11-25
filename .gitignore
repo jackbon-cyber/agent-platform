@@ -26,3 +26,9 @@ application-local.yaml
 # e2e 与本地试验产生的工作区副本、临时构建目录
 .agentscope/
 *.log
+
+# ===== AI 助手的本地工作区 =====
+# 这些是开发过程的工作记录（含中间产物与内部路径），
+# 不是项目资产 —— 不应进入公开仓库。
+.superpowers/
+.cursor/

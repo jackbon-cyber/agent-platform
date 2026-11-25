@@ -93,7 +93,7 @@ class CapabilityWiringParityTest {
      * @return 注册表
      */
     private static DefaultCapabilityRegistry serverRegistry() {
-        return new PlatformServerConfiguration().capabilityRegistry(
+        return new PlatformServerConfiguration().capabilityRegistryWithoutPorts(
                 new DefaultTenantResolver("parity-test"));
     }
 
@@ -103,7 +103,7 @@ class CapabilityWiringParityTest {
      * @return 注册表
      */
     private static DefaultCapabilityRegistry starterRegistry() {
-        return new AgentPlatformAutoConfiguration().capabilityRegistry(
+        return new AgentPlatformAutoConfiguration().capabilityRegistryWithoutPorts(
                 new DefaultTenantResolver("parity-test"));
     }
 

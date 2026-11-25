@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.config.local;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.config.AiRegistryPort;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import java.time.Duration;
@@ -35,7 +36,7 @@ import java.util.concurrent.ConcurrentMap;
 public final class LocalRegistryAdapter implements AiRegistryPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "config.registry.local";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.CONFIG_REGISTRY_LOCAL;
 
     /** 端口标识。 */
     public static final String PORT_ID = AiRegistryPort.PORT_ID;

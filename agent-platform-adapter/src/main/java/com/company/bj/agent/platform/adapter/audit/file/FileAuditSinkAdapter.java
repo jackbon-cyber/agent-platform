@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.audit.file;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.audit.AuditSinkPort;
 import com.company.bj.agent.platform.spi.governance.AuditAction;
 import com.company.bj.agent.platform.spi.governance.AuditEvent;
@@ -39,7 +40,7 @@ import java.util.Map;
 public final class FileAuditSinkAdapter implements AuditSinkPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "audit.sink.file";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.AUDIT_SINK_FILE;
 
     /** 端口标识。 */
     public static final String PORT_ID = AuditSinkPort.PORT_ID;

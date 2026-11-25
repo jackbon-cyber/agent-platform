@@ -188,18 +188,94 @@ agent:
 平台的**端口契约**（`spi`）、**实现**（`adapter`）、**解析**（`core`）三段式已完整落地，
 **15 个端口共 36 个实现**，每个实现都跑过对应端口的**契约测试**。
 
-但**端口解析目前未接入生产装配路径** —— `starter` / `server` 的能力注册表
-只注册了能力，没有挂载端口注册表。因此：
+**端口解析已接入生产装配路径** —— `starter` / `server` 启动时会把
+**部署配置**（`agent-platform.ports.*`）装配成端口实现 Bean，
+并把「端口 → 实现」的选型结果记进装配快照。
 
-> 在 `agent.yaml` 里写 `integrations[].ports` 点名实现，当前会得到装配期失败：
-> 「定义声明了端口选择，但装配未接入端口注册表」。
->
-> 这**不是你的配置写错了** —— 是平台侧的接线还没做完。
-> 平台选择「明确失败」而不是「静默忽略」，正是为了不让这个问题变成谜题。
+**两条部署路径共用同一份实现**：
 
-因此现阶段的换实现方式是**改代码而不是改配置**：在 `adapter` 里新增实现，
-然后在装配侧把它注册为该端口的默认实现（见
-[二次开发指南 §一](secondary-development.md)）。
+| 部署形态 | 装配路径 |
+|---|---|
+| 平台自身部署 | `agent-platform-server` |
+| 业务工程嵌入 | `agent-platform-starter` |
+
+同一个 `agent.yaml` 在两种形态下连同一个后端 ——
+不会因为「跑在平台上还是嵌在业务里」而漂移。
+
+### 怎么换实现：部署配置驱动
+
+**后端选择来自部署配置，不来自智能体定义。** 同一个 `agent.yaml`，
+在不同环境连不同的库 —— 这是配置驱动的意义。
+
+在应用的配置文件（`application.yml`）里写：
+
+```yaml
+agent-platform:
+  ports:
+    message-bus:
+      implementation: message.bus.kafka
+      options:
+        message.bus.kafka:
+          bootstrap-servers: kafka-1:9092,kafka-2:9092
+    knowledge-retriever:
+      implementation: knowledge.retriever.pgvector
+      options:
+        knowledge.retriever.pgvector:
+          jdbc-url: jdbc:postgresql://pg:5432/vectors
+          vector-dimension: "1024"
+```
+
+**三个要点**：
+
+1. **键名是端口标识**：YAML 里写 `message-bus`，端口标识是 `message.bus` ——
+   点号转横线。同理 `knowledge-retriever` ↔ `knowledge.retriever`。
+2. **implementation 是实现标识**，取自下面的「端口与实现全表」。
+3. **options 按实现标识分桶** —— 不同实现的参数名不同，
+   分桶写才不会串味：`options[实现标识][参数名]`。
+
+**参数名**：每个实现需要的参数定义在
+`agent-platform-core` 的 `PortImplementationCatalog` 里 —— 常量 `PARAM_*` 就是它们
+（如 `PARAM_BASE_URI`、`PARAM_BOOTSTRAP_SERVERS`、`PARAM_JDBC_URL`、`PARAM_VECTOR_DIMENSION`）。
+
+### 两种配置写法，选一种
+
+| 写法 | 位置 | 用途 |
+|---|---|---|
+| **部署配置**（推荐） | `application.yml` 的 `agent-platform.ports.*` | 换环境连不同后端 |
+| **定义声明** | `agent.yaml` 的 `integrations[].ports` | 某个智能体特有��选择 |
+
+**优先级：部署配置 > 定义声明 > 默认实现 > 降级实现。**
+
+定义声明的写法：
+
+```yaml
+integrations:
+  - id: crm-primary
+    type: mcp
+    endpoint: https://mcp.example.com/crm
+    ports:
+      - portId: message.bus
+        implementationId: message.bus.kafka
+        options:
+          requiredCapability:
+            transactional: "true"
+```
+
+`options.requiredCapability` 是**能力要求** —— 装配期就比对，不满足直接失败。
+向量维度这类要求必须写清楚：1024 维的向量库接不了 768 维的查询。
+
+### 配置没写会怎样
+
+| 情况 | 结果 |
+|---|---|
+| 没写任何配置 | 用该端口优先级最高的**非降级**实现 |
+| 点名的实现不在注册表里 | **装配失败**，消息含端口标识与实现标识 |
+| 点名的实现缺必需参数 | **装配失败**，消息列出缺哪个参数 |
+| 点名的实现依赖不可用 | 切到**降级实现**，快照标记 `degraded=true` |
+
+**降级不是静默的** —— 装配快照会记下每个端口的落点与是否降级。
+「为什么这次装配用的是内存消息总线而不是 Kafka」，
+看快照就有答案，不用翻日志。
 
 ### 端口与实现全表（供选型参考）
 
@@ -296,7 +372,9 @@ mvn agent:deploy
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | 装配报「能力未注册」 | 用了 `withAdapterBuilder()` 单一路径 | 用 `DefaultCapabilityWiring.registerInto` 注册默认能力 |
-| 装配报「定义声明了端口选择，但装配未接入端口注册表」 | 生产路径尚未挂载端口注册表 | 改代码注册实现（见 §六）；这是平台侧待接线项 |
+| 装配报「装配未接入端口注册表」 | 自建装配路径没挂载端口注册表 | 用 Starter 自动配置，或手工把 `DefaultPortRegistry` 传给 `DefaultCapabilityRegistry` |
+| 装配报「端口实现未注册」 | 配置里的实现标识拼错了 | 对照 §六的「端口与实现全表」核对标识 |
+| 装配报「缺少必需参数」 | 实现的依赖参数没配全 | 按报错列出的参数名补 `options` |
 | `agent:validate` 报「零工具类通过」 | 没先 `compile` | 先 `mvn clean compile` 再校验 |
 | 工具运行期永远不被调用 | `@AgentTool` 标识与 `agent.yaml` 的 `tools[].id` 对不上 | 两边改成一致 |
 | 装配报「向量维度不匹配」 | 实现声明的维度与定义要求不符 | 对齐 `PortCapability.VECTOR_DIMENSION` |

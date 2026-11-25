@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.metrics.local;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.audit.MetricsSourcePort;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import java.time.Instant;
@@ -34,7 +35,7 @@ import java.util.concurrent.ConcurrentMap;
 public final class LocalMetricsSourceAdapter implements MetricsSourcePort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "metrics.source.local";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.METRICS_SOURCE_LOCAL;
 
     /** 端口标识。 */
     public static final String PORT_ID = MetricsSourcePort.PORT_ID;

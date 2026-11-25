@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.knowledge.http;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.knowledge.KnowledgeRetrieverPort;
 import com.company.bj.agent.platform.spi.knowledge.RetrievalHit;
 import com.company.bj.agent.platform.spi.knowledge.RetrievalMode;
@@ -32,7 +33,10 @@ import java.util.Map;
 public final class HttpRetrievalAdapter implements KnowledgeRetrieverPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "knowledge.retriever.http";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.KNOWLEDGE_RETRIEVER_HTTP;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = KnowledgeRetrieverPort.PORT_ID;
 
     /** 检索服务客户端 —— HTTP 细节由它收敛。 */
     private final KnowledgeServiceClient client;

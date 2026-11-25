@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.metrics.http;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.audit.MetricsSourcePort;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import java.io.IOException;
@@ -46,7 +47,7 @@ import java.util.Map;
 public final class PrometheusMetricsSourceAdapter implements MetricsSourcePort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "metrics.source.prometheus";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.METRICS_SOURCE_PROMETHEUS;
 
     /** 端口标识。 */
     public static final String PORT_ID = MetricsSourcePort.PORT_ID;

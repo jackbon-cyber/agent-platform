@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.message.file;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.message.MessageBusPort;
 import com.company.bj.agent.platform.spi.message.MessageEnvelope;
 import com.company.bj.agent.platform.spi.port.PortCapability;
@@ -48,7 +49,7 @@ import java.util.stream.Stream;
 public final class FileMessageBus implements MessageBusPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "message.bus.file";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.MESSAGE_BUS_FILE;
 
     /** 端口标识。 */
     public static final String PORT_ID = "message.bus";

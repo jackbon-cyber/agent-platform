@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.message.memory;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.message.MessageBusPort;
 import com.company.bj.agent.platform.spi.message.MessageEnvelope;
 import com.company.bj.agent.platform.spi.port.PortCapability;
@@ -49,7 +50,7 @@ import java.util.concurrent.ConcurrentMap;
 public final class InMemoryMessageBus implements MessageBusPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "message.bus.in-memory";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.MESSAGE_BUS_IN_MEMORY;
 
     /** 端口标识。 */
     public static final String PORT_ID = "message.bus";

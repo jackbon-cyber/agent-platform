@@ -3,6 +3,7 @@ package com.company.bj.agent.platform.adapter.knowledge.pgvector;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.company.bj.agent.platform.adapter.contract.ContractVerificationRegistry;
 import com.company.bj.agent.platform.adapter.contract.KnowledgeRetrieverContract;
 import com.company.bj.agent.platform.adapter.knowledge.pgvector.PgVectorRetrieverAdapter;
 import com.company.bj.agent.platform.spi.knowledge.KnowledgeDocument;
@@ -231,6 +232,19 @@ class PgVectorRetrieverAdapterIntegrationTest {
 
         KnowledgeRetrieverContract.verify(new KnowledgeRetrieverContract.Fixture(
                 populated, newAdapter()));
+
+        // 契约断言跑过了 —— 此刻才登记「该实现已验证」。
+        //
+        // 【为什么登记放在断言之后而不是 @AfterAll】
+        // 登记是给生产门禁看的凭据，说的是「这个实现通过了契约」。
+        // 若在环境不可用时也登记，那份凭据就变成了谎言 ——
+        // 门禁会放行一个从没跑过契约的实现，而那正是门禁存在的意义所在。
+        //
+        // 【为什么与消息总线的做法一致】
+        // Kafka 与 RocketMQ 同样在集成测试类里跑契约，同样在这里登记 ——
+        // 「通过了契约断言」是唯一标准，「在哪个测试类里跑的」不是。
+        ContractVerificationRegistry.markVerified(
+                "knowledge.retriever", PgVectorRetrieverAdapter.IMPLEMENTATION_ID);
     }
 
     /**

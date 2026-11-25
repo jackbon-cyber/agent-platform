@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.intent.rule;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.intent.IntentResolution;
 import com.company.bj.agent.platform.spi.intent.IntentResolverPort;
 import com.company.bj.agent.platform.spi.port.PortCapability;
@@ -35,7 +36,10 @@ import java.util.Map;
 public final class RuleTableIntentResolver implements IntentResolverPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "intent.resolver.rule";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.INTENT_RESOLVER_RULE;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = IntentResolverPort.PORT_ID;
 
     /** 未命中任何模式时的兜底置信度。 */
     public static final double FALLBACK_CONFIDENCE = 0.0d;

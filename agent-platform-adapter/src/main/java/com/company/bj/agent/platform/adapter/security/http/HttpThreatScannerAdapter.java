@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.security.http;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import com.company.bj.agent.platform.spi.security.ThreatScannerPort;
 import java.io.IOException;
@@ -34,7 +35,7 @@ import java.util.Map;
 public final class HttpThreatScannerAdapter implements ThreatScannerPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "security.threat.http";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.SECURITY_THREAT_HTTP;
 
     /** 端口标识。 */
     public static final String PORT_ID = ThreatScannerPort.PORT_ID;

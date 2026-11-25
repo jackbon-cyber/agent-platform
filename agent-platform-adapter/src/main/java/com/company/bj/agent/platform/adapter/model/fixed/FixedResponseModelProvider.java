@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.model.fixed;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.model.ModelProviderPort;
 import com.company.bj.agent.platform.spi.model.ModelRequest;
 import com.company.bj.agent.platform.spi.model.ModelResponse;
@@ -31,7 +32,7 @@ import java.util.Map;
 public final class FixedResponseModelProvider implements ModelProviderPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "model.provider.fixed";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.MODEL_PROVIDER_FIXED;
 
     /** 端口标识。 */
     public static final String PORT_ID = "model.provider";
@@ -113,6 +114,7 @@ public final class FixedResponseModelProvider implements ModelProviderPort {
     public PortCapability capability() {
         return new PortCapability(Map.of(
                 PROVIDER, id(),
+                DEGRADED, "true",
                 SUPPORTS_STREAMING, "false"));
     }
 }

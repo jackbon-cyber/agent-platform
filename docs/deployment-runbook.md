@@ -368,8 +368,13 @@ compose 文件里 `BI_ALLOW_PLAINTEXT_SECRETS: "true"` **只适用于演示**。
 | L0 | `spi` / `spec` | 契约层之间（无框架依赖、无厂商 SDK） |
 | L1 | `core` | L0 + L2（框架实现出口） |
 | L2 | `adapter` | L0（**唯一**允许直接引用厂商 SDK 的层） |
-| L3 | `runtime` / `server` / `starter` / `config` | L1 + L2 + L4 |
+| L3 | `runtime` / `server` / `starter` / `config` | L1 + L2 + L4 + **同层** |
 | L4 | `bi` / `e2e` | L3 |
+
+**同层依赖是允许的** —— 同一层内的模块是**并列**关系而非上下级。
+例如 `server` 依赖 `starter`：端口装配的配置绑定与注册表装配只在 `starter` 实现一份，
+`server` 复用它而不是另写一套（另写会让两条部署路径的端口选型行为漂移）。
+同层内部的**环**由另一条规则拦住。
 
 **双重强制**：
 
@@ -409,13 +414,57 @@ PortAssemblyResolver resolver = new PortAssemblyResolver(registry, gate);
 > 门禁会变成噪音，久而久之就被绕过。
 > 门禁由**生产装配路径**显式启用。
 
-### 4.6 端口解析尚未接入生产路径
+### 4.6 端口实现由部署配置选择
 
-> **当前状态说明（请如实告知运维）**：
-> 端口契约（`spi`）、实现（`adapter`）、解析（`core`）三段式已完整落地，
-> **15 个端口共 36 个实现**，每个实现都跑过对应端口的契约测试。
-> 但**生产装配路径尚未挂载端口注册表** —— 目前所有端口实现走的是各自的默认装配，
-> 不能通过配置切换。生产上若依赖某个特定厂商实现，需在代码侧注册。
+端口契约（`spi`）、实现（`adapter`）、解析（`core`）三段式已完整落地，
+**15 个端口共 36 个实现**，每个实现都跑过对应端口的契约测试。
+
+**端口解析已接入生产装配路径** —— 启动时按部署配置装配端口实现 Bean，
+并把选型结果记进装配快照。
+
+**两条部署路径都生效**：
+
+| 部署形态 | 装配路径 |
+|---|---|
+| 平台自身部署 | `agent-platform-server` |
+| 业务工程嵌入 | `agent-platform-starter` |
+
+两条路径共用同一份端口装配实现 —— 同一个 `agent.yaml` 在两种形态下
+连同一个后端，不会因为「跑在平台上还是嵌在业务里」而漂移。
+
+**配置位置**：应用配置文件的 `agent-platform.ports.*`：
+
+```yaml
+agent-platform:
+  ports:
+    message-bus:
+      implementation: message.bus.kafka
+      options:
+        message.bus.kafka:
+          bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    knowledge-retriever:
+      implementation: knowledge.retriever.pgvector
+      options:
+        knowledge.retriever.pgvector:
+          jdbc-url: ${VECTOR_JDBC_URL}
+          vector-dimension: "1024"
+```
+
+**三条运维须知**：
+
+1. **键名把端口标识的点号换成横线**：`message-bus` ↔ `message.bus`。
+2. **凭据仍走环境变量**：上面的 `${KAFKA_BOOTSTRAP_SERVERS}` 是**变量名**，
+   值由运行环境注入 —— 与 §4.1 的原则一致，端口配置也不例外。
+3. **配错了会在启动时失败，不会静默**：
+
+| 配置问题 | 现象 |
+|---|---|
+| 实现标识不存在 | 启动失败，消息含端口标识与实现标识 |
+| 实现缺必需参数 | 启动失败，消息列出缺哪个参数 |
+| 实现依赖不可达 | **切到降级实现**，快照标记 `degraded=true` |
+
+**降级必须能被看见**：装配快照记录每个端口的落点与降级事实。
+「为什么这次装配用的是内存消息总线而不是 Kafka」，看快照就有答案。
 
 详见 [接入手册 §六](onboarding-guide.md)。
 
@@ -431,7 +480,8 @@ PortAssemblyResolver resolver = new PortAssemblyResolver(registry, gate);
 | BI 应用健康但取数报口径错误 | 本体定义与演示数据不一致 | 检查 `docker/init/` 是否重新执行过 |
 | 装配报「以下实现未通过契约测试」 | 新增实现没进契约测试清单 | 把实现加进对应端口的契约测试参数清单 |
 | 装配报「向量维度不匹配」 | 实现声明的维度与定义要求不符 | 对齐 `PortCapability.VECTOR_DIMENSION` |
-| 装配报「定义声明了端口选择，但装配未接入端口注册表」 | 生产路径尚未挂载端口注册表 | 见 §4.6 |
+| 装配报「端口实现未注册」 | 部署配置的实现标识拼错了 | 对照接入手册 §六的实现全表核对标识 |
+| 装配报「缺少必需参数」 | 端口实现的依赖参数没配全 | 按报错列出的参数名补 `options` |
 | 改了 pom 的依赖方向后构建失败 | Enforcer 或分层守护拦住了 | 这是预期行为 —— 依赖方向是硬约束 |
 | 沙箱装配失败 | Docker daemon 与 K8s 集群都不可达 | 启动 Docker 服务，或检查 kubeconfig |
 | `docker compose build` 长时间无输出 | 在下载基础镜像（`maven:3.9-eclipse-temurin-21`、`eclipse-temurin:21-jre-jammy`），不是卡死 | `docker compose build --progress=plain` 看进度；若卡在 `transferring context` 且数值很大，说明 `.dockerignore` 失效了 —— 正常应在 1 MB 以内 |

@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.memory.pgvector;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.adapter.vector.VectorSqlDialect;
 import com.company.bj.agent.platform.spi.memory.EmbeddingStrategy;
 import com.company.bj.agent.platform.spi.memory.MemoryRecord;
@@ -38,7 +39,10 @@ import java.util.Optional;
 public final class PgVectorSemanticMemoryAdapter implements SemanticMemoryStorePort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "memory.semantic.pgvector";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.MEMORY_SEMANTIC_PGVECTOR;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = SemanticMemoryStorePort.PORT_ID;
 
     /** 被委托的 pgvector 长期记忆存储 —— 存取语义与作用域过滤由它承担。 */
     private final PgVectorLongTermStore delegate;

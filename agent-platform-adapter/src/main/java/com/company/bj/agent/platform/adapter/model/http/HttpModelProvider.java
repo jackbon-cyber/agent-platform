@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.model.http;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.model.ModelProviderPort;
 import com.company.bj.agent.platform.spi.model.ModelRequest;
 import com.company.bj.agent.platform.spi.model.ModelResponse;
@@ -44,7 +45,7 @@ import java.util.Map;
 public final class HttpModelProvider implements ModelProviderPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "model.provider.http";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.MODEL_PROVIDER_HTTP;
 
     /** 端口标识。 */
     public static final String PORT_ID = "model.provider";

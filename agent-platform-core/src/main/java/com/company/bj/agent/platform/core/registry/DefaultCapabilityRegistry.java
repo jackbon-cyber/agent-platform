@@ -80,6 +80,9 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
     /** 端口注册表 —— 可选依赖；为 {@code null} 表示未接入端口解析。 */
     private final PortRegistry portRegistry;
 
+    /** 部署侧的显式配置 —— 端口标识 → 实现标识；为空表示无显式配置。 */
+    private final Map<String, String> explicitConfig;
+
     /**
      * 构造注册表（不接入端口解析）。
      *
@@ -101,11 +104,32 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
      */
     public DefaultCapabilityRegistry(
             Supplier<AgentBuilder> builderFactory, PortRegistry portRegistry) {
+        this(builderFactory, portRegistry, null);
+    }
+
+    /**
+     * 构造注册表，并接入端口注册表与部署侧显式配置。
+     *
+     * <p><b>为什么显式配置是注册表的构造参数</b>：
+     * 「这个端口用哪个实现」是<b>本次部署</b>的环境事实，
+     * 与注册表本身一样在装配期固定下来。
+     * 放进构造期意味着解析口径从一开始就是确定的，
+     * 而不是等到某次装配才临时决定。
+     *
+     * @param builderFactory  构建器工厂；每次调用须产出<b>全新</b>的构建器
+     * @param portRegistry    端口注册表；为 {@code null} 表示不接入端口解析
+     * @param explicitConfig  部署侧显式配置（端口标识 → 实现标识）；为 {@code null} 表示无
+     */
+    public DefaultCapabilityRegistry(
+            Supplier<AgentBuilder> builderFactory,
+            PortRegistry portRegistry,
+            Map<String, String> explicitConfig) {
         if (builderFactory == null) {
             throw new IllegalArgumentException("构建器工厂不能为空");
         }
         this.builderFactory = builderFactory;
         this.portRegistry = portRegistry;
+        this.explicitConfig = explicitConfig == null ? Map.of() : Map.copyOf(explicitConfig);
     }
 
     /**
@@ -266,14 +290,18 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
         boolean declared = integrations != null && integrations.stream()
                 .anyMatch(integration -> integration != null
                         && !integration.ports().isEmpty());
-        if (!declared) {
+        // 端口来源有两处：定义里的声明，与部署侧的显式配置 ——
+        // 两者都没有时本次不解析任何端口。
+        if (!declared && explicitConfig.isEmpty()) {
             return List.of();
         }
         if (portRegistry == null) {
             throw new IllegalStateException(
-                    "定义声明了端口选择，但装配未接入端口注册表 —— 声明了却没人实现会被无声吞掉");
+                    "装配配置了端口（定义声明或部署配置），但装配未接入端口注册表 —— "
+                            + "配置了却没人实现会被无声吞掉");
         }
-        return new PortAssemblyResolver(portRegistry, contractGateOf(portRegistry)).resolve(integrations);
+        return new PortAssemblyResolver(
+                portRegistry, contractGateOf(portRegistry), explicitConfig).resolve(integrations);
     }
 
     /**

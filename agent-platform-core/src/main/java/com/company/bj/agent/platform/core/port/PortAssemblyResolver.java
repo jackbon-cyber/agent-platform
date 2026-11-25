@@ -58,6 +58,9 @@ public final class PortAssemblyResolver {
     /** 契约测试门禁；为空表示不启用门禁。 */
     private final PortContractGate contractGate;
 
+    /** 部署侧的显式配置 —— 端口标识 → 实现标识；为空表示无显式配置。 */
+    private final Map<String, String> explicitConfig;
+
     /**
      * 以端口注册表构造装配期解析器（不启用契约门禁）。
      *
@@ -76,12 +79,34 @@ public final class PortAssemblyResolver {
      * @throws IllegalArgumentException 注册表为 {@code null} 时抛出
      */
     public PortAssemblyResolver(PortRegistry registry, PortContractGate contractGate) {
+        this(registry, contractGate, Map.of());
+    }
+
+    /**
+     * 以端口注册表、契约门禁与部署侧显式配置构造装配期解析器。
+     *
+     * <p><b>为什么显式配置是构造期参数而不是方法参数</b>：
+     * 显式配置描述的是「<b>这次部署</b>选哪些实现」，
+     * 它与注册表、门禁一样是装配期的环境事实。
+     * 把它放进构造期，解析结果的口径就是固定的 ——
+     * 而不是一个可以在中途被换掉的入参。
+     *
+     * @param registry      端口注册表；不可为 {@code null}
+     * @param contractGate  契约测试门禁；传 {@code null} 表示不启用
+     * @param explicitConfig 部署侧显式配置（端口标识 → 实现标识）；传 {@code null} 表示无
+     * @throws IllegalArgumentException 注册表为 {@code null} 时抛出
+     */
+    public PortAssemblyResolver(
+            PortRegistry registry,
+            PortContractGate contractGate,
+            Map<String, String> explicitConfig) {
         if (registry == null) {
             throw new IllegalArgumentException("端口注册表不能为空");
         }
         this.registry = registry;
         this.resolver = new PortResolver(registry);
         this.contractGate = contractGate;
+        this.explicitConfig = explicitConfig == null ? Map.of() : Map.copyOf(explicitConfig);
     }
 
     /**
@@ -98,15 +123,63 @@ public final class PortAssemblyResolver {
         List<PortSelection> selections = collectSelections(integrations);
         assertNoDuplicatePortSelection(selections);
 
-        List<PortResolution> resolutions = new ArrayList<>(selections.size());
-        for (PortSelection selection : selections) {
-            PortResolution resolution = resolver.resolve(
-                    selection.portId(), selections, Map.of());
-            assertCapabilitySatisfied(selection, resolution);
+        // 端口来源有两处：定义里声明的，与部署配置指定的 ——
+        // 后者即便定义没提也要解析，否则「部署配置选实现」就是一句空话。
+        List<String> portIds = resolvePortIds(selections);
+        if (portIds.isEmpty()) {
+            return List.of();
+        }
+
+        List<PortResolution> resolutions = new ArrayList<>(portIds.size());
+        for (String portId : portIds) {
+            PortResolution resolution = resolver.resolve(portId, selections, explicitConfig);
+            assertCapabilitySatisfied(selectionOf(selections, portId), resolution);
             resolutions.add(resolution);
         }
         verifyContractGate(resolutions);
         return List.copyOf(resolutions);
+    }
+
+    /**
+     * 列出本次要解析的端口标识 —— 定义声明的与部署配置指定的，合并去重。
+     *
+     * <p><b>为什么部署配置指定的端口也要解析</b>：
+     * 「部署配置说这个端口用哪个实现」若只在定义也声明了该端口时才生效，
+     * 那部署配置就<b>不能独立于定义起作用</b> ——
+     * 而「后端选择来自部署配置」正是这条能力存在的理由。
+     * 定义不声明端口是常见情形（定义只关心业务能力，不关心底层连哪个库），
+     * 此时部署配置必须能独立决定落点。
+     *
+     * <p><b>顺序：先定义后配置</b>：
+     * 顺序决定快照里端口的出现次序，
+     * 而快照是要被人读的 —— 先出现定义声明的端口更符合阅读直觉。
+     *
+     * @param selections 定义侧声明的端口选择
+     * @return 端口标识清单（保持首次出现顺序）
+     */
+    private List<String> resolvePortIds(List<PortSelection> selections) {
+        Set<String> portIds = new LinkedHashSet<>();
+        for (PortSelection selection : selections) {
+            portIds.add(selection.portId());
+        }
+        portIds.addAll(explicitConfig.keySet());
+        return List.copyOf(portIds);
+    }
+
+    /**
+     * 找出某端口的定义侧声明。
+     *
+     * @param selections 定义侧声明的端口选择
+     * @param portId     端口标识
+     * @return 声明；未声明时返回 {@code null}
+     */
+    private static PortSelection selectionOf(List<PortSelection> selections, String portId) {
+        for (PortSelection selection : selections) {
+            if (selection != null && portId.equals(selection.portId())) {
+                return selection;
+            }
+        }
+        return null;
     }
 
     /**
@@ -197,6 +270,11 @@ public final class PortAssemblyResolver {
      * @throws PortCapabilityMismatchException 能力维度不满足时抛出
      */
     private static void assertCapabilitySatisfied(PortSelection selection, PortResolution resolution) {
+        if (selection == null) {
+            // 该端口来自部署配置而非定义声明 ——
+            // 定义没写能力要求，平台不替它猜一个。
+            return;
+        }
         Map<String, String> required = selection.requiredCapability();
         if (required.isEmpty()) {
             return;

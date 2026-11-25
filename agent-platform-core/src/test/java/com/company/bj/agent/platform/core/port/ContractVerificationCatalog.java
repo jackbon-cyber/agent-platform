@@ -16,6 +16,7 @@ import com.company.bj.agent.platform.adapter.knowledge.chroma.ChromaRetrieverAda
 import com.company.bj.agent.platform.adapter.knowledge.http.HttpRetrievalAdapter;
 import com.company.bj.agent.platform.adapter.knowledge.local.InMemoryRetrieverAdapter;
 import com.company.bj.agent.platform.adapter.knowledge.local.LocalLexicalRetrieverAdapter;
+import com.company.bj.agent.platform.adapter.knowledge.pgvector.PgVectorRetrieverAdapter;
 import com.company.bj.agent.platform.adapter.memory.mem0.Mem0SemanticMemoryAdapter;
 import com.company.bj.agent.platform.adapter.memory.memory.InMemorySemanticMemoryAdapter;
 import com.company.bj.agent.platform.adapter.memory.pgvector.PgVectorSemanticMemoryAdapter;
@@ -57,13 +58,12 @@ import java.util.List;
  * 两者不一致，说明有实现漏跑了契约测试 —— 由
  * {@link #verifyConsistency()} 在测试中核对。
  *
- * <p><b>为什么 pgvector 检索实现不在清单里</b>：
- * 它的集成测试走的是自己的 SQL 断言，
- * <b>没有跑同一组契约断言</b> ——
- * 因此它「通过了测试」但不等于「通过了契约」。
- * 把它列进清单等于用清单给它开了后门，
- * 而清单存在的意义恰恰是拦住这种情况。
- * 要让它进清单，先要把它纳入契约测试的参数清单。
+ * <p><b>为什么 pgvector 检索实现在清单里</b>：
+ * 它在 {@code PgVectorRetrieverAdapterIntegrationTest} 里
+ * 跑的是<b>同一组</b> {@link com.company.bj.agent.platform.adapter.contract.KnowledgeRetrieverContract} 断言
+ * —— 与其它实现走的是同一个契约，只是数据准备需要真实 pgvector 环境，
+ * 因此落在集成测试类里而不是契约测试运行器里。
+ * 「通过了契约断言」是唯一标准，「在哪个测试类里跑的」不是。
  */
 public final class ContractVerificationCatalog {
 
@@ -99,7 +99,8 @@ public final class ContractVerificationCatalog {
                     InMemoryRetrieverAdapter.IMPLEMENTATION_ID,
                     LocalLexicalRetrieverAdapter.IMPLEMENTATION_ID,
                     HttpRetrievalAdapter.IMPLEMENTATION_ID,
-                    ChromaRetrieverAdapter.IMPLEMENTATION_ID)),
+                    ChromaRetrieverAdapter.IMPLEMENTATION_ID,
+                    PgVectorRetrieverAdapter.IMPLEMENTATION_ID)),
             java.util.Map.entry("memory.semantic", List.of(
                     InMemorySemanticMemoryAdapter.IMPLEMENTATION_ID,
                     Mem0SemanticMemoryAdapter.IMPLEMENTATION_ID,

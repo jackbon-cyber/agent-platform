@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.orchestration.subagent;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.orchestration.SubAgentExecutionRequest;
 import com.company.bj.agent.platform.spi.orchestration.SubAgentExecutionResult;
 import com.company.bj.agent.platform.spi.orchestration.SubAgentExecutorPort;
@@ -50,7 +51,10 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class InProcessSubAgentExecutor implements SubAgentExecutorPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "orchestration.subagent.in-process";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.ORCHESTRATION_SUBAGENT_IN_PROCESS;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = SubAgentExecutorPort.PORT_ID;
 
     /** 执行线程池的核心线程数。 */
     public static final int CORE_POOL_SIZE = 4;

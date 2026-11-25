@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.eval.local;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.eval.EvalDatasetPort;
 import com.company.bj.agent.platform.spi.eval.EvalJudgePort;
 import com.company.bj.agent.platform.spi.port.PortCapability;
@@ -29,7 +30,7 @@ import java.util.Objects;
 public final class RuleEvalJudgeAdapter implements EvalJudgePort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "eval.judge.rule";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.EVAL_JUDGE_RULE;
 
     /** 端口标识。 */
     public static final String PORT_ID = EvalJudgePort.PORT_ID;

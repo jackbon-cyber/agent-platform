@@ -1,1 +1,2 @@
 com.company.bj.agent.platform.starter.AgentPlatformAutoConfiguration
+com.company.bj.agent.platform.starter.port.PortAssemblyAutoConfiguration

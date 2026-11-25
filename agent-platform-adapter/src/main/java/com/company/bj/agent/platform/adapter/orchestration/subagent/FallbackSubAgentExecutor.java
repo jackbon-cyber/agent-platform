@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.orchestration.subagent;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.orchestration.SubAgentExecutionRequest;
 import com.company.bj.agent.platform.spi.orchestration.SubAgentExecutionResult;
 import com.company.bj.agent.platform.spi.orchestration.SubAgentExecutorPort;
@@ -34,7 +35,10 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class FallbackSubAgentExecutor implements SubAgentExecutorPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "orchestration.subagent.fallback";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.ORCHESTRATION_SUBAGENT_FALLBACK;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = SubAgentExecutorPort.PORT_ID;
 
     /** 默认输出文本 —— 降级执行的确定性结果。 */
     public static final String DEFAULT_OUTPUT = "子智能体执行环境不可用，已返回降级结果";

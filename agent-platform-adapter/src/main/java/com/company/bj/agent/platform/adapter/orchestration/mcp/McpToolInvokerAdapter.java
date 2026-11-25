@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.orchestration.mcp;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.mcp.McpClient;
 import com.company.bj.agent.platform.spi.mcp.McpServerSpec;
 import com.company.bj.agent.platform.spi.mcp.McpToolDescriptor;
@@ -46,7 +47,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class McpToolInvokerAdapter implements McpToolInvokerPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "orchestration.mcp.invoker";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.ORCHESTRATION_MCP_INVOKER;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = McpToolInvokerPort.PORT_ID;
 
     /** 调用线程池的核心线程数。 */
     public static final int CORE_POOL_SIZE = 4;

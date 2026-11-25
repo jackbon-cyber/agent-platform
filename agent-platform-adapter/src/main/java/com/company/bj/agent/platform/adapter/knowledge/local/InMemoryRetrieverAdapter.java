@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.knowledge.local;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.knowledge.KnowledgeRetrieverPort;
 import com.company.bj.agent.platform.spi.knowledge.RetrievalHit;
 import com.company.bj.agent.platform.spi.knowledge.RetrievalMode;
@@ -49,7 +50,10 @@ import java.util.concurrent.ConcurrentMap;
 public final class InMemoryRetrieverAdapter implements KnowledgeRetrieverPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "knowledge.retriever.in-memory";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.KNOWLEDGE_RETRIEVER_IN_MEMORY;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = KnowledgeRetrieverPort.PORT_ID;
 
     /** 嵌入策略 —— 把文本编码为向量；由调用方注入，可替换。 */
     private final EmbeddingStrategy embeddingStrategy;

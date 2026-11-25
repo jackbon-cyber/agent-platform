@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.orchestration.skill;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.orchestration.SkillArgumentBinding;
 
 import com.company.bj.agent.platform.spi.orchestration.SkillExecutionPort;
@@ -32,7 +33,10 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class FallbackSkillExecutionAdapter implements SkillExecutionPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "orchestration.skill.fallback";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.ORCHESTRATION_SKILL_FALLBACK;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = SkillExecutionPort.PORT_ID;
 
     /** 默认输出文本 —— 降级执行的确定性结果。 */
     public static final String DEFAULT_OUTPUT = "技能执行环境不可用，已返回降级结果";

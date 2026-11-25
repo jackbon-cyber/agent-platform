@@ -1,6 +1,7 @@
 package com.company.bj.agent.platform.core.port;
 
 import com.company.bj.agent.platform.spi.port.PortImplementationDescriptor;
+import com.company.bj.agent.platform.spi.port.PortImplementationSupplier;
 import com.company.bj.agent.platform.spi.port.PortRegistry;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -9,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * 默认端口注册表 —— 平台侧登记端口实现的<b>唯一权威表</b>。
@@ -37,6 +39,9 @@ public final class DefaultPortRegistry implements PortRegistry {
 
     /** 端口标识 → 该端口的实现标识列表，保持注册顺序。 */
     private final Map<String, List<String>> implementationsByPort = new LinkedHashMap<>();
+
+    /** 实现标识 → 实例供给函数；未登记供给的实现无法产出实例。 */
+    private final Map<String, Supplier<?>> instanceSuppliers = new LinkedHashMap<>();
 
     /** 契约测试门禁；为空表示不启用门禁。 */
     private final PortContractGate contractGate;
@@ -89,6 +94,71 @@ public final class DefaultPortRegistry implements PortRegistry {
             return;
         }
         contractGate.verifySelected(this, selectedIds);
+    }
+
+    /**
+     * 登记一个端口实现<b>及其实例供给</b>。
+     *
+     * <p><b>为什么描述与供给要一起登记</b>：
+     * 描述回答「有哪些候选实现、按什么优先级排」，
+     * 供给回答「这个实现的实例怎么造出来」。
+     * 分成两次登记会产生一种危险状态 ——
+     * 描述已登记（能被解析选中）但供给缺失（实例造不出来），
+     * 而那正是「装配期一切正常、首次调用才炸」的状态。
+     * 一起登记让这两件事<b>同生共死</b>。
+     *
+     * <p><b>供给失败时的语义</b>：
+     * 供给函数<b>可以抛异常</b> —— 那表示「这个实现在当前环境不可用」
+     * （数据库连不上、broker 不可达）。
+     * 解析层据此逐级降级到下一个候选实现，并把失败原因记进降级事实。
+     *
+     * @param supplier 供给描述
+     * @throws IllegalArgumentException 供给为 {@code null}、标识重复，
+     *         或降级实现的优先级排在同端口非降级实现之前时抛出
+     */
+    public void registerSupplier(PortImplementationSupplier supplier) {
+        if (supplier == null) {
+            throw new IllegalArgumentException("端口实现供给不能为空");
+        }
+        register(supplier.toDescriptor());
+        instanceSuppliers.put(supplier.implementationId(), supplier.instanceSupplier());
+    }
+
+    /**
+     * 供给指定实现的实例。
+     *
+     * <p><b>为什么缺失供给要报错而不是返回空</b>：
+     * 「实现被选中了但造不出实例」是<b>装配期就应当暴露</b>的错误。
+     * 返回空会让它漂到首次调用才暴露 —— 那时错误信息已经与病因脱节。
+     *
+     * @param implementationId 实现标识
+     * @return 实现实例
+     * @throws IllegalArgumentException 实现标识为空白时抛出
+     * @throws IllegalStateException 该实现未登记实例供给时抛出
+     */
+    public Object supplyInstance(String implementationId) {
+        if (implementationId == null || implementationId.isBlank()) {
+            throw new IllegalArgumentException("实现标识不能为空");
+        }
+        Supplier<?> supplier = instanceSuppliers.get(implementationId.trim());
+        if (supplier == null) {
+            throw new IllegalStateException(
+                    "端口实现未登记实例供给: " + implementationId
+                            + "（被选中的实现必须能产出实例 —— 登记描述却不登记供给，"
+                            + "会让装配期一切正常、首次调用才失败）");
+        }
+        return supplier.get();
+    }
+
+    /**
+     * 判断指定实现是否登记了实例供给。
+     *
+     * @param implementationId 实现标识
+     * @return 已登记时为 {@code true}
+     */
+    public boolean hasInstanceSupplier(String implementationId) {
+        return implementationId != null
+                && instanceSuppliers.containsKey(implementationId.trim());
     }
 
     @Override

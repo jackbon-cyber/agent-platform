@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.spi.knowledge;
 
+import com.company.bj.agent.platform.spi.port.CapabilityAware;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import java.util.List;
 
@@ -32,7 +33,7 @@ import java.util.List;
  *
  * <p><b>零技术栈</b>：本接口只用 JDK 类型。
  */
-public interface KnowledgeRetrieverPort {
+public interface KnowledgeRetrieverPort extends CapabilityAware {
 
     /** 端口标识。 */
     String PORT_ID = "knowledge.retriever";

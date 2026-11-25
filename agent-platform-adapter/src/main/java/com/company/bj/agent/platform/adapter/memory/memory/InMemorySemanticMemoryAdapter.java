@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.memory.memory;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.memory.MemoryRecord;
 import com.company.bj.agent.platform.spi.memory.ScopeResolver;
 import com.company.bj.agent.platform.spi.memory.SemanticMemoryStorePort;
@@ -35,7 +36,10 @@ import java.util.Optional;
 public final class InMemorySemanticMemoryAdapter implements SemanticMemoryStorePort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "memory.semantic.in-memory";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.MEMORY_SEMANTIC_IN_MEMORY;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = SemanticMemoryStorePort.PORT_ID;
 
     /** 被委托的通用长期记忆存储 —— 存取语义由它承担。 */
     private final com.company.bj.agent.platform.spi.memory.InMemoryLongTermStore delegate;

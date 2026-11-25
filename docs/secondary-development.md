@@ -96,20 +96,36 @@ public final class PulsarMessageBusAdapter implements MessageBusPort {
 
 **能力维度键名要用契约里的常量**（`DEGRADED` / `TRANSACTIONAL` / `SUPPORTS_PARTITION_KEY` / `SUPPORTS_EXPIRATION`），不要写字面量 —— 字面量一旦漂移（「transactional」写成「transaction」），装配期的兼容性判定就静默失效了。
 
-### 步骤 3：注册为 Spring Bean
+### 步骤 3：登记到实现目录
+
+平台的**实现目录**（`PortImplementationCatalog`，位于 `agent-platform-core`）
+是全部端口实现的**唯一真源** —— 装配期只按目录里的条目供给实例。
+
+新增实现要改三处：
 
 ```java
-@Configuration
-public class PulsarMessageBusConfiguration {
+// ① 描述符：标识、所属端口、能力集、是否降级、优先级
+PortImplementationDescriptor descriptor = new PortImplementationDescriptor(
+        "message.bus.pulsar",
+        MessageBusPort.PORT_ID,
+        PortCapability.of(MessageBusPort.TRANSACTIONAL, "true"),
+        false,        // 非降级实现
+        25);          // 优先级：非降级实现用 10/20/30，降级实现用 900+
 
-    @Bean
-    public MessageBusPort pulsarMessageBusAdapter(PulsarProperties properties) {
-        return new PulsarMessageBusAdapter(properties);
-    }
-}
+// ② 工厂：从部署参数造出实例
+factory.put("message.bus.pulsar", parameters ->
+        new PulsarMessageBusAdapter(parameters.get("url")));
+
+// ③ 必需参数声明：装配期据此判定「参数配全了没有」
+requiredParameters.put("message.bus.pulsar", List.of("url"));
 ```
 
-注册时 `PortImplementationDescriptor` 的 **priority 必须大于同端口所有降级实现** —— 否则「装配期就退而求其次」会变成默认行为。注册表在登记当场就会拒绝违反不变式的描述。
+**priority 必须大于同端口所有降级实现** —— 否则「装配期就退而求其次」会变成默认行为。
+降级实现的优先级一律从 **900** 起步（非降级实现最高 30）。
+
+> **参数按实现标识分桶**：`options` 的键是实现标识，
+> 所以 `message.bus.pulsar.url` 天然归属于 pulsar 实现，
+> 不会被别的实现的同名参数混淆。
 
 ### 步骤 4：写契约测试
 
@@ -151,18 +167,36 @@ mvn test
 
 ### 步骤 6：让它可被配置选中
 
+**部署配置**（推荐 —— 换环境连不同后端）：
+
 ```yaml
-# agent-specs/your-agent/agent.yaml
-spec:
-  integration:
+# application.yml
+agent-platform:
+  ports:
+    message-bus:
+      implementation: message.bus.pulsar
+      options:
+        message.bus.pulsar:
+          url: ${PULSAR_URL}
+```
+
+**定义声明**（某个智能体特有选择）：
+
+```yaml
+# agent.yaml
+integrations:
+  - id: crm-primary
+    type: mcp
+    endpoint: https://mcp.example.com/crm
     ports:
       - portId: message.bus
         implementationId: message.bus.pulsar
         options:
-          url: pulsar://localhost:6650
+          requiredCapability:
+            transactional: "true"
 ```
 
-选择优先级：**配置指定 > 显式声明 > 默认实现 > 降级实现**（见 [ADR-0004](adr/ADR-0004-config-driven-implementation-selection.md)）。
+选择优先级：**部署配置 > 定义声明 > 默认实现 > 降级实现**（见 [ADR-0004](adr/ADR-0004-config-driven-implementation-selection.md)）。
 
 **关键**：调度代码里**不允许出现** `if ("pulsar".equals(...))` 这样的分支。加一种实现不应该让任何调度方法被修改。
 
@@ -170,7 +204,7 @@ spec:
 
 ```java
 PortResolution resolution = portResolver.resolve(
-        "message.bus", portRegistry.implementationsOf("message.bus"), Map.of());
+        "message.bus", List.of(), Map.of("message.bus", "message.bus.pulsar"));
 
 assertThat(resolution.implementationId()).isEqualTo("message.bus.pulsar");
 assertThat(resolution.degraded()).isFalse();

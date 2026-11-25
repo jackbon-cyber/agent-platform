@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.knowledge.local;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.knowledge.KnowledgeRetrieverPort;
 import com.company.bj.agent.platform.spi.knowledge.RetrievalHit;
 import com.company.bj.agent.platform.spi.knowledge.RetrievalMode;
@@ -37,7 +38,10 @@ import java.util.concurrent.ConcurrentMap;
 public final class LocalLexicalRetrieverAdapter implements KnowledgeRetrieverPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "knowledge.retriever.local-lexical";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.KNOWLEDGE_RETRIEVER_LOCAL_LEXICAL;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = KnowledgeRetrieverPort.PORT_ID;
 
     /** 知识库标识 → 该知识库下的片段。 */
     private final ConcurrentMap<String, List<RetrievalHit>> hitsByKnowledge = new ConcurrentHashMap<>();

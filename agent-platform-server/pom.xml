@@ -43,6 +43,21 @@
       <version>${project.version}</version>
     </dependency>
     <!--
+      starter：平台自身的部署配置装配（端口注册表 + 端口配置绑定）。
+      server 与 starter 同属 L3 运行接入层，互相引用是同层并列模块的正常依赖；
+      starter 不依赖 server，因此不成环。
+
+      【为什么 server 需要它】端口实现的选型必须来自部署配置，
+      而「部署配置 → 端口注册表 → 装配」这条链路只实现了一份，在 starter 里。
+      server 若不复用，就得把同一套配置绑定与注册表装配再写一遍 ——
+      那会让两条部署路径的端口选型行为漂移。
+    -->
+    <dependency>
+      <groupId>com.company.bj.agent</groupId>
+      <artifactId>agent-platform-starter</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
       Spring Boot：REST API、Actuator 端点与自动配置。
       版本由父级 spring-boot-dependencies 统一管理。
       只引入 web / actuator 两个 starter，不引入数据源 starter ——

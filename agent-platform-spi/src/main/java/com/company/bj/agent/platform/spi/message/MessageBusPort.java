@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.spi.message;
 
+import com.company.bj.agent.platform.spi.port.CapabilityAware;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import java.time.Duration;
 import java.util.List;
@@ -26,7 +27,10 @@ import java.util.List;
  *
  * <p><b>零技术栈</b>：本接口只用 JDK 类型。
  */
-public interface MessageBusPort {
+public interface MessageBusPort extends CapabilityAware {
+
+    /** 端口标识 —— 消息总线的可插拔边界标识。 */
+    String PORT_ID = "message.bus";
 
     /**
      * 能力维度键名 —— 声明是否支持事务性投递。

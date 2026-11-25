@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.knowledge.pgvector;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.adapter.vector.PgVectorDialect;
 import com.company.bj.agent.platform.adapter.vector.VectorSqlDialect;
 import com.company.bj.agent.platform.spi.knowledge.KnowledgeDocument;
@@ -45,7 +46,10 @@ import java.util.Map;
 public final class PgVectorRetrieverAdapter implements KnowledgeRetrieverPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "knowledge.retriever.pgvector";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.KNOWLEDGE_RETRIEVER_PGVECTOR;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = KnowledgeRetrieverPort.PORT_ID;
 
     /** 表名。 */
     public static final String TABLE_NAME = "agent_platform_knowledge_document";

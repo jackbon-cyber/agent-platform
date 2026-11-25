@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.eval.file;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.eval.EvalDatasetPort;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import java.io.IOException;
@@ -38,7 +39,7 @@ import java.util.Map;
 public final class FileEvalDatasetAdapter implements EvalDatasetPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "eval.dataset.file";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.EVAL_DATASET_FILE;
 
     /** 端口标识。 */
     public static final String PORT_ID = EvalDatasetPort.PORT_ID;

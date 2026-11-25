@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.memory.mem0;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.memory.EmbeddingStrategy;
 import com.company.bj.agent.platform.spi.memory.MemoryRecord;
 import com.company.bj.agent.platform.spi.memory.ScopeResolver;
@@ -46,7 +47,10 @@ import java.util.UUID;
 public final class Mem0SemanticMemoryAdapter implements SemanticMemoryStorePort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "memory.semantic.mem0";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.MEMORY_SEMANTIC_MEM0;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = SemanticMemoryStorePort.PORT_ID;
 
     /** mem0 语义记忆客户端 —— HTTP 细节由它收敛。 */
     private final Mem0SemanticClient client;

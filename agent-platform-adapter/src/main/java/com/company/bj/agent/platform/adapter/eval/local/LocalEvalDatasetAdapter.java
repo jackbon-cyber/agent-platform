@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.eval.local;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.eval.EvalDatasetPort;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import java.util.ArrayList;
@@ -29,7 +30,7 @@ import java.util.Map;
 public final class LocalEvalDatasetAdapter implements EvalDatasetPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "eval.dataset.local";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.EVAL_DATASET_LOCAL;
 
     /** 端口标识。 */
     public static final String PORT_ID = EvalDatasetPort.PORT_ID;

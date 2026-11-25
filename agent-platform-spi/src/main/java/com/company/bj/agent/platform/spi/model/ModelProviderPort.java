@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.spi.model;
 
+import com.company.bj.agent.platform.spi.port.CapabilityAware;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import java.util.List;
 
@@ -21,7 +22,10 @@ import java.util.List;
  *
  * <p><b>零技术栈</b>：本接口只用 JDK 类型。
  */
-public interface ModelProviderPort {
+public interface ModelProviderPort extends CapabilityAware {
+
+    /** 端口标识 —— 模型提供方的可插拔边界标识。 */
+    String PORT_ID = "model.provider";
 
     /**
      * 能力维度键名 —— 声明本提供方的标识。
@@ -30,6 +34,19 @@ public interface ModelProviderPort {
      * 用于装配期记录「实际由谁提供服务」。
      */
     String PROVIDER = "provider";
+
+    /**
+     * 能力维度键名 —— 声明本实现是否为降级实现。
+     *
+     * <p>取值约定为字符串 {@code "true"} / {@code "false"}。
+     *
+     * <p><b>为什么指向平台级常量而不是自己定义一个字面量</b>：
+     * 降级快照与降级指标都是<b>跨端口</b>的 ——
+     * 各端口自带一份字面量，键名迟早漂移，
+     * 于是「这个实现是不是降级的」没有统一判据，
+     * 装配期与运行期各认一套，降级事实就在快照里被漏记。
+     */
+    String DEGRADED = PortCapability.DEGRADED;
 
     /**
      * 能力维度键名 —— 声明是否支持流式补全。

@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.spi.config;
 
+import com.company.bj.agent.platform.spi.port.CapabilityAware;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -31,7 +32,7 @@ import java.util.Map;
  *
  * <p><b>零技术栈</b>：本接口只用 JDK 类型。
  */
-public interface AiConfigSourcePort {
+public interface AiConfigSourcePort extends CapabilityAware {
 
     /** 端口标识。 */
     String PORT_ID = "config.source";

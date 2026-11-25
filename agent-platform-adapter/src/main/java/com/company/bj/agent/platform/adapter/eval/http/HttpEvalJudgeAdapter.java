@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.eval.http;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.eval.EvalDatasetPort;
 import com.company.bj.agent.platform.spi.eval.EvalJudgePort;
 import com.company.bj.agent.platform.spi.port.PortCapability;
@@ -41,7 +42,7 @@ import java.util.Map;
 public final class HttpEvalJudgeAdapter implements EvalJudgePort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "eval.judge.http";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.EVAL_JUDGE_HTTP;
 
     /** 端口标识。 */
     public static final String PORT_ID = EvalJudgePort.PORT_ID;

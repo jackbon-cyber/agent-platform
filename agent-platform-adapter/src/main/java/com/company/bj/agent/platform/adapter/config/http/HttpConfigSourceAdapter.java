@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.config.http;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.config.AiConfigSourcePort;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import java.io.IOException;
@@ -46,7 +47,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class HttpConfigSourceAdapter implements AiConfigSourcePort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "config.source.http";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.CONFIG_SOURCE_HTTP;
 
     /** 端口标识。 */
     public static final String PORT_ID = AiConfigSourcePort.PORT_ID;

@@ -5,6 +5,8 @@ import com.company.bj.agent.platform.core.capability.DefaultCapabilityWiring;
 import com.company.bj.agent.platform.core.capability.DefaultCapabilityWiringOptions;
 import com.company.bj.agent.platform.core.registry.DefaultCapabilityRegistry;
 import com.company.bj.agent.platform.spi.capability.AgentInvoker;
+import com.company.bj.agent.platform.spi.port.PortRegistry;
+import com.company.bj.agent.platform.starter.port.PortAssemblyProperties;
 import com.company.bj.agent.platform.runtime.AgentRuntime;
 import com.company.bj.agent.platform.runtime.session.SessionEventStream;
 import com.company.bj.agent.platform.runtime.session.SessionManager;
@@ -35,6 +37,7 @@ import com.company.bj.agent.platform.spi.governance.store.CredentialStore;
 import com.company.bj.agent.platform.spi.governance.store.SessionEventStore;
 import java.time.Clock;
 import java.util.Base64;
+import java.util.Map;
 import java.util.UUID;
 import javax.crypto.SecretKey;
 import org.springframework.beans.factory.ObjectProvider;
@@ -294,11 +297,61 @@ public class PlatformServerConfiguration {
      * <p><b>注册 ≠ 启用</b>：注册表里有全部能力，
      * 但装配时仍然只装配定义<b>显式声明过</b>的那几项。
      *
+     * <p><b>接入端口注册表与部署配置</b>：
+     * 端口注册表提供「有哪些端口实现可选」，
+     * 部署配置提供「这个端口用哪个实现」——
+     * 二者一起才让「后端选择来自部署配置」在 server 路径上同样成立。
+     * 两者都是<b>可选依赖</b>：
+     * 未接入端口注册表时，定义若声明了端口选择会在装配期明确失败，
+     * 而不是被无声吞掉。
+     *
      * @param tenantResolver 租户解析器 —— 记忆作用域绑定到当前租户
+     * @param portRegistry   端口注册表；未提供表示不接入端口解析
+     * @param portProperties 端口装配配置；未提供表示无部署侧显式配置
      * @return 能力注册表
      */
     @Bean
-    public DefaultCapabilityRegistry capabilityRegistry(TenantResolver tenantResolver) {
+    public DefaultCapabilityRegistry capabilityRegistry(
+            TenantResolver tenantResolver,
+            ObjectProvider<PortRegistry> portRegistry,
+            ObjectProvider<PortAssemblyProperties> portProperties) {
+        PortRegistry registry = portRegistry.getIfAvailable();
+        PortAssemblyProperties properties = portProperties.getIfAvailable();
+        Map<String, String> explicitConfig =
+                properties == null ? Map.of() : properties.explicitImplementations();
+        DefaultCapabilityRegistry capabilityRegistry = registry == null
+                ? DefaultCapabilityRegistry.withAdapterBuilder()
+                : new DefaultCapabilityRegistry(
+                        com.company.bj.agent.platform.adapter.HarnessAgentBuilder::new,
+                        registry,
+                        explicitConfig);
+        DefaultCapabilityWiring.registerInto(
+                capabilityRegistry,
+                new DefaultCapabilityWiringOptions(
+                        DefaultCapabilityWiring.DEFAULT_SKILLS_ROOT,
+                        DefaultCapabilityWiring.DEFAULT_MEMORY_OWNER_KEY,
+                        tenantResolver,
+                        DefaultCapabilityWiring::selectSandboxBackend));
+        return capabilityRegistry;
+    }
+
+    /**
+     * 构造能力注册表 —— <b>不接入端口解析</b>的便捷路径。
+     *
+     * <p><b>保留这个入口的理由</b>：
+     * 守护测试（如各装配路径的一致性比对）需要<b>直接</b>拿到注册表，
+     * 而不是通过 Spring 容器 —— 它们要对比的是「三条路径装出来的东西一样吗」，
+     * 让容器参与只会引入与对比无关的变量。
+     *
+     * <p><b>与 {@code @Bean} 方法的关系</b>：
+     * 本方法<b>不是</b> Bean 工厂 —— 它是那个工厂在「没有端口注册表」时的等价物。
+     * 两者注册的能力集合必须一致，否则一致性守护会误报。
+     *
+     * @param tenantResolver 租户解析器
+     * @return 能力注册表
+     */
+    public DefaultCapabilityRegistry capabilityRegistryWithoutPorts(
+            TenantResolver tenantResolver) {
         DefaultCapabilityRegistry registry = DefaultCapabilityRegistry.withAdapterBuilder();
         DefaultCapabilityWiring.registerInto(
                 registry,

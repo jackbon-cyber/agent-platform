@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.orchestration.skill;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.orchestration.SkillArgumentBinding;
 
 import com.company.bj.agent.platform.spi.orchestration.SkillExecutionPort;
@@ -49,7 +50,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class InMemorySkillExecutionAdapter implements SkillExecutionPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "orchestration.skill.in-memory";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.ORCHESTRATION_SKILL_IN_MEMORY;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = SkillExecutionPort.PORT_ID;
 
     /** 执行线程池的核心线程数。 */
     public static final int CORE_POOL_SIZE = 4;

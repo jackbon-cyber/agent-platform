@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.message.rocketmq;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.message.MessageBusPort;
 import com.company.bj.agent.platform.spi.message.MessageEnvelope;
 import com.company.bj.agent.platform.spi.port.PortCapability;
@@ -105,7 +106,7 @@ import org.apache.rocketmq.common.message.MessageQueue;
 public final class RocketMqMessageBus implements MessageBusPort, java.io.Closeable {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "message.bus.rocketmq";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.MESSAGE_BUS_ROCKETMQ;
 
     /** 端口标识。 */
     public static final String PORT_ID = "message.bus";

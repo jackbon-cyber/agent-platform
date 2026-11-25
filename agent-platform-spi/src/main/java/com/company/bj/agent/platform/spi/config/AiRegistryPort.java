@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.spi.config;
 
+import com.company.bj.agent.platform.spi.port.CapabilityAware;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import java.time.Duration;
 import java.time.Instant;
@@ -36,7 +37,7 @@ import java.util.Optional;
  *
  * <p><b>零技术栈</b>：本接口只用 JDK 类型。
  */
-public interface AiRegistryPort {
+public interface AiRegistryPort extends CapabilityAware {
 
     /** 端口标识。 */
     String PORT_ID = "config.registry";

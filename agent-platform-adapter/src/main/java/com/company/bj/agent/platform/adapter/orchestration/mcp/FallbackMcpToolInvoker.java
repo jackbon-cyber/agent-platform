@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.orchestration.mcp;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.mcp.McpToolDescriptor;
 import com.company.bj.agent.platform.spi.mcp.McpToolResult;
 import com.company.bj.agent.platform.spi.orchestration.McpArgumentValidation;
@@ -34,7 +35,10 @@ import java.util.Map;
 public final class FallbackMcpToolInvoker implements McpToolInvokerPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "orchestration.mcp.fallback";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.ORCHESTRATION_MCP_FALLBACK;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = McpToolInvokerPort.PORT_ID;
 
     /** 兜底服务器名称。 */
     public static final String FALLBACK_SERVER_NAME = "degraded";

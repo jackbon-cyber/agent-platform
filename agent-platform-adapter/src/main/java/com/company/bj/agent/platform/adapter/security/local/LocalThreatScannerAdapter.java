@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.security.local;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import com.company.bj.agent.platform.spi.security.ThreatScannerPort;
 import java.util.ArrayList;
@@ -42,7 +43,7 @@ import java.util.regex.Pattern;
 public final class LocalThreatScannerAdapter implements ThreatScannerPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "security.threat.local";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.SECURITY_THREAT_LOCAL;
 
     /** 端口标识。 */
     public static final String PORT_ID = ThreatScannerPort.PORT_ID;

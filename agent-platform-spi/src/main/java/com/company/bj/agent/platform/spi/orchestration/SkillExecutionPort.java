@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.spi.orchestration;
 
+import com.company.bj.agent.platform.spi.port.CapabilityAware;
 import com.company.bj.agent.platform.spi.port.PortCapability;
 import com.company.bj.agent.platform.spi.skill.SkillDescriptor;
 import java.time.Duration;
@@ -36,7 +37,7 @@ import java.util.Map;
  *
  * <p><b>零技术栈</b>：本接口只用 JDK 类型。
  */
-public interface SkillExecutionPort {
+public interface SkillExecutionPort extends CapabilityAware {
 
     /** 端口标识。 */
     String PORT_ID = "orchestration.skill";

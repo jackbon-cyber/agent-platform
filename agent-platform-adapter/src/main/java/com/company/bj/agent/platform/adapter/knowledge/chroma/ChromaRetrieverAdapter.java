@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.knowledge.chroma;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.knowledge.KnowledgeDocument;
 import com.company.bj.agent.platform.spi.knowledge.KnowledgeRetrieverPort;
 import com.company.bj.agent.platform.spi.knowledge.RetrievalHit;
@@ -44,7 +45,10 @@ import java.util.Map;
 public final class ChromaRetrieverAdapter implements KnowledgeRetrieverPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "knowledge.retriever.chroma";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.KNOWLEDGE_RETRIEVER_CHROMA;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = KnowledgeRetrieverPort.PORT_ID;
 
     /** Chroma 客户端。 */
     private final ChromaHttpClient client;

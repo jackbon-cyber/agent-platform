@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.adapter.intent.fallback;
 
+import com.company.bj.agent.platform.spec.PortImplementationIds;
 import com.company.bj.agent.platform.spi.intent.IntentResolution;
 import com.company.bj.agent.platform.spi.intent.IntentResolverPort;
 import com.company.bj.agent.platform.spi.port.PortCapability;
@@ -31,7 +32,10 @@ import java.util.Map;
 public final class FallbackIntentResolver implements IntentResolverPort {
 
     /** 实现标识。 */
-    public static final String IMPLEMENTATION_ID = "intent.resolver.fallback";
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.INTENT_RESOLVER_FALLBACK;
+
+    /** 端口标识。 */
+    public static final String PORT_ID = IntentResolverPort.PORT_ID;
 
     /** 兜底结果的置信度 —— 恒为 0，如实表达「未识别」。 */
     public static final double FALLBACK_CONFIDENCE = 0.0d;

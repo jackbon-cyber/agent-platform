@@ -1,5 +1,6 @@
 package com.company.bj.agent.platform.spi.orchestration;
 
+import com.company.bj.agent.platform.spi.port.CapabilityAware;
 import com.company.bj.agent.platform.spi.mcp.McpToolDescriptor;
 import com.company.bj.agent.platform.spi.mcp.McpToolInvoker;
 import com.company.bj.agent.platform.spi.mcp.McpToolResult;
@@ -46,7 +47,7 @@ import java.util.Map;
  * <p><b>零技术栈</b>：本契约的签名、返回类型与异常类型中
  * <b>禁止出现</b>任何 MCP SDK 类型、HTTP 客户端类型或子进程类型。
  */
-public interface McpToolInvokerPort extends McpToolInvoker {
+public interface McpToolInvokerPort extends McpToolInvoker, CapabilityAware {
 
     /** 端口标识。 */
     String PORT_ID = "orchestration.mcp";

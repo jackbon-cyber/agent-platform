@@ -1,5 +1,6 @@
 package io.github.itaudio.agentplatform.core.capability.port;
 
+import io.github.itaudio.agentplatform.spi.port.PortBindingRecord;
 import io.github.itaudio.agentplatform.spi.port.PortResolution;
 
 /**
@@ -10,6 +11,13 @@ import io.github.itaudio.agentplatform.spi.port.PortResolution;
  * 本记录回答「接到了哪里」（能力层的视角）。
  * 两者合起来才构成完整的「装配结果可追溯」——
  * 快照据此能同时回答「用了哪个实现」与「它进了哪个能力」。
+ *
+ * <p><b>为什么本类与 {@link PortBindingRecord} 内容相同</b>：
+ * {@code PortBindingRecord} 在 spi 层（快照要落盘它），
+ * 本类是能力侧的<b>同形视图</b> ——
+ * 让能力层的绑定器返回自己熟悉的类型，
+ * 而跨层传递时转成 spi 契约。
+ * 两份字段逐字相同，避免「同一件事两种表述」。
  *
  * <p><b>零技术栈</b>：本 record 只用 JDK 类型。
  *
@@ -30,10 +38,6 @@ public record PortBindingResult(
 
     /**
      * 规范化构造：必填字段不可为空白。
-     *
-     * <p><b>为什么在这里校验</b>：绑定结果会被写进装配快照并落盘；
-     * 一个空的端口标识或能力标识会让快照失去追溯价值，
-     * 而那时的报错信息与真正的装配问题无关。
      *
      * @throws IllegalArgumentException 必填字段为空白时抛出
      */
@@ -65,6 +69,21 @@ public record PortBindingResult(
                 bindingTarget,
                 resolution.degraded(),
                 resolution.degradationReason());
+    }
+
+    /**
+     * 转换为跨层传递的 spi 契约记录。
+     *
+     * @return spi 层的绑定记录
+     */
+    public PortBindingRecord toRecord() {
+        return new PortBindingRecord(
+                portId,
+                implementationId,
+                capabilityId,
+                bindingTarget,
+                degraded,
+                degradationReason);
     }
 
     /**

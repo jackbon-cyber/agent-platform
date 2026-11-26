@@ -28,6 +28,49 @@ public final class LongTermStoreRegistry {
     private final Map<String, LongTermStore> stores = new LinkedHashMap<>();
 
     /**
+     * 部署级默认存储 —— 由端口绑定阶段写入。
+     *
+     * <p><b>为什么需要它</b>：
+     * 能力配置 {@code memory.longterm.store} 的取值域是<b>封闭枚举</b>
+     * （{@code PG_VECTOR} / {@code IN_MEMORY}），
+     * 端口实现标识（{@code memory.semantic.pgvector}）<b>写不进去</b> ——
+     * 解析期的语义校验会直接拒绝。
+     *
+     * <p>于是部署侧选了 pgvector 之后，正确的语义是
+     * 「<b>部署级选定的存储成为中性槽位（{@code IN_MEMORY}）的实际所指</b>」：
+     * 智能体定义里写的仍是 {@code store: IN_MEMORY}（中性表述），
+     * 而运行期实际用的是部署侧选定的实现。
+     *
+     * <p><b>为空表示未接入端口绑定</b>：此时仍用构造注入的那个存储 ——
+     * 既有行为完全不变。
+     */
+    private volatile LongTermStore deploymentDefault;
+
+    /**
+     * 登记<b>部署级默认存储</b> —— 端口绑定阶段写入。
+     *
+     * @param store 部署级默认存储；不可为 {@code null}
+     * @return 本注册表（便于链式调用）
+     * @throws IllegalArgumentException 存储为 {@code null} 时抛出
+     */
+    public LongTermStoreRegistry registerDeploymentDefault(LongTermStore store) {
+        if (store == null) {
+            throw new IllegalArgumentException("部署级默认长期记忆存储不能为空");
+        }
+        this.deploymentDefault = store;
+        return this;
+    }
+
+    /**
+     * 返回部署级默认存储。
+     *
+     * @return 部署级默认存储；未接入端口绑定时返回空
+     */
+    public Optional<LongTermStore> deploymentDefault() {
+        return Optional.ofNullable(deploymentDefault);
+    }
+
+    /**
      * 以指定标识注册一个长期记忆存储。
      *
      * <p><b>为什么必须显式给标识</b>：{@link LongTermStore} 契约<b>没有</b>

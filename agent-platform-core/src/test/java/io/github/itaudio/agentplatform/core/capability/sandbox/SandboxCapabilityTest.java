@@ -758,7 +758,7 @@ class SandboxCapabilityTest {
         /** 执行钩子 —— 用于构造并发场景。 */
         final AtomicReference<ExecutionHook> executionHook = new AtomicReference<>();
 
-        /** 第二个执行的���果 —— 用于断言占用提示。 */
+        /** 第二个执行的结果果 —— 用于断言占用提示。 */
         final AtomicReference<SandboxExecution> secondExecution = new AtomicReference<>();
 
         /** 能力引用 —— 供执行钩子回调。 */

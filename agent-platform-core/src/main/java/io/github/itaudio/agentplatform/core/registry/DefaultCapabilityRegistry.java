@@ -2,6 +2,13 @@ package io.github.itaudio.agentplatform.core.registry;
 
 import io.github.itaudio.agentplatform.adapter.HarnessAgentBuilder;
 import io.github.itaudio.agentplatform.core.AssemblyFragments;
+import io.github.itaudio.agentplatform.core.capability.ModelAssemblyWiring;
+import io.github.itaudio.agentplatform.core.capability.port.CapabilityPortBinder;
+import io.github.itaudio.agentplatform.core.capability.port.CapabilityPortBinderRegistry;
+import io.github.itaudio.agentplatform.core.capability.port.CapabilitySideTargets;
+import io.github.itaudio.agentplatform.core.capability.port.DefaultPortBindingContext;
+import io.github.itaudio.agentplatform.core.capability.port.ModelProviderPortBinder;
+import io.github.itaudio.agentplatform.core.capability.port.PortBindingResult;
 import io.github.itaudio.agentplatform.core.port.PortAssemblyResolver;
 import io.github.itaudio.agentplatform.core.port.DefaultPortRegistry;
 import io.github.itaudio.agentplatform.core.port.PortContractGate;
@@ -10,6 +17,7 @@ import io.github.itaudio.agentplatform.spi.capability.AgentCapability;
 import io.github.itaudio.agentplatform.spi.capability.CapabilityAssembly;
 import io.github.itaudio.agentplatform.spi.capability.CapabilityContext;
 import io.github.itaudio.agentplatform.spi.capability.CapabilityRegistry;
+import io.github.itaudio.agentplatform.spi.port.PortBindingRecord;
 import io.github.itaudio.agentplatform.spi.port.PortRegistry;
 import io.github.itaudio.agentplatform.spi.port.PortResolution;
 import io.github.itaudio.agentplatform.spi.prompt.PromptFragment;
@@ -25,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -84,6 +93,34 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
     private final Map<String, String> explicitConfig;
 
     /**
+     * 端口绑定器注册表工厂 —— 提供本次装配使用的绑定策略集合。
+     *
+     * <p><b>为什么是工厂而不是实例</b>：
+     * 绑定器注册表是无状态的策略集合，但每次装配拿到一份新的更清晰 ——
+     * 避免「跨装配共享注册表导致绑定结果串味」这类难查的问题。
+     */
+    private final Supplier<CapabilityPortBinderRegistry> binderRegistryFactory;
+
+    /**
+     * 能力侧落点集合 —— 端口绑定时的写入目标。
+     *
+     * <p>为空表示本次装配<b>未登记</b>能力侧落点 ——
+     * 此时端口绑定找不到落点，会返回「未绑定」而不是报错
+     * （装配期能力尚未建立，接不上是事实，不该是错误）。
+     */
+    private final Optional<CapabilitySideTargets> capabilitySideTargets;
+
+    /**
+     * AI 网关工厂 —— 由部署侧提供，用于把端口选中的模型提供方组装成网关。
+     *
+     * <p><b>可为空</b>：为空表示不接入模型端口绑定 ——
+     * 此时模型走框架自带的厂商扩展，既有行为完全不变。
+     */
+    private final java.util.function.Function<
+            List<io.github.itaudio.agentplatform.spi.model.ModelProviderPort>,
+            io.github.itaudio.agentplatform.spi.model.AiGatewayPort> gatewayFactory;
+
+    /**
      * 构造注册表（不接入端口解析）。
      *
      * <p><b>保留这个构造路径</b>：既有调用方（端到端装配、守护测试）
@@ -124,12 +161,71 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
             Supplier<AgentBuilder> builderFactory,
             PortRegistry portRegistry,
             Map<String, String> explicitConfig) {
+        this(builderFactory, portRegistry, explicitConfig, null, null);
+    }
+
+    /**
+     * 构造注册表，并接入端口注册表、显式配置与能力侧落点。
+     *
+     * <p><b>为什么能力侧落点是构造参数</b>：
+     * 能力侧注册表由 {@code DefaultCapabilityWiring} 创建，
+     * 而它需要被端口绑定阶段写入 ——
+     * 两者是同一次装配的<b>两半</b>，必须由同一个入口持有。
+     * 落点为空时，端口绑定找不到落点会返回「未绑定」，
+     * 不报错（装配期能力尚未建立，接不上是事实）。
+     *
+     * @param builderFactory      构建器工厂；每次调用须产出<b>全新</b>的构建器
+     * @param portRegistry        端口注册表；为 {@code null} 表示不接入端口解析
+     * @param explicitConfig      部署侧显式配置（端口标识 → 实现标识）；为 {@code null} 表示无
+     * @param binderRegistryFactory 端口绑定器注册表工厂；为 {@code null} 表示用默认策略集合
+     * @param capabilitySideTargets 能力侧落点集合；为 {@code null} 表示未登记落点
+     */
+    public DefaultCapabilityRegistry(
+            Supplier<AgentBuilder> builderFactory,
+            PortRegistry portRegistry,
+            Map<String, String> explicitConfig,
+            Supplier<CapabilityPortBinderRegistry> binderRegistryFactory,
+            CapabilitySideTargets capabilitySideTargets) {
+        this(builderFactory, portRegistry, explicitConfig, binderRegistryFactory,
+                capabilitySideTargets, null);
+    }
+
+    /**
+     * 构造注册表 —— 完整装配入口。
+     *
+     * <p><b>为什么网关工厂是构造参数</b>：
+     * 模型端口选中的提供方实例要组装成一个 {@code AiGatewayPort}，
+     * 而网关的构造方式属于<b>部署侧</b>的选择
+     * （降级事件记录到哪里由部署侧决定）——
+     * 平台核心不应替部署侧决定。
+     *
+     * @param builderFactory        构建器工厂；每次调用须产出<b>全新</b>的构建器
+     * @param portRegistry          端口注册表；为 {@code null} 表示不接入端口解析
+     * @param explicitConfig        部署侧显式配置（端口标识 → 实现标识）；为 {@code null} 表示无
+     * @param binderRegistryFactory 端口绑定器注册表工厂；为 {@code null} 表示用默认策略集合
+     * @param capabilitySideTargets 能力侧落点集合；为 {@code null} 表示未登记落点
+     * @param gatewayFactory        AI 网关工厂；为 {@code null} 表示不接入模型端口绑定
+     */
+    public DefaultCapabilityRegistry(
+            Supplier<AgentBuilder> builderFactory,
+            PortRegistry portRegistry,
+            Map<String, String> explicitConfig,
+            Supplier<CapabilityPortBinderRegistry> binderRegistryFactory,
+            CapabilitySideTargets capabilitySideTargets,
+            java.util.function.Function<
+                    List<io.github.itaudio.agentplatform.spi.model.ModelProviderPort>,
+                    io.github.itaudio.agentplatform.spi.model.AiGatewayPort> gatewayFactory) {
         if (builderFactory == null) {
             throw new IllegalArgumentException("构建器工厂不能为空");
         }
         this.builderFactory = builderFactory;
         this.portRegistry = portRegistry;
         this.explicitConfig = explicitConfig == null ? Map.of() : Map.copyOf(explicitConfig);
+        this.binderRegistryFactory = binderRegistryFactory == null
+                ? CapabilityPortBinderRegistry::createDefault
+                : binderRegistryFactory;
+        this.capabilitySideTargets = Optional.ofNullable(capabilitySideTargets);
+        this.gatewayFactory = gatewayFactory;
     }
 
     /**
@@ -223,6 +319,17 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
         // 不存在「已装配一半」的状态需要回滚。
         List<PortResolution> portResolutions = resolvePorts(spec);
 
+        // ⑤″ 端口绑定 —— 把解析出的实现接到能力侧的落点上。
+        //
+        // <b>为什么必须在能力 apply 之前</b>：
+        // 能力的 apply 会按配置解析出生效后端（如 rag.generic.provider），
+        // 而端口绑定把实现注册进<b>能力侧注册表</b> ——
+        // 绑定晚于 apply 时，能力已经解析完后端了，
+        // 端口选中的实现就<b>接不上</b>：
+        // 症状是「部署配置选了 pgvector，能力侧却还在用本地词形检索」，
+        // 而配置与代码看起来都对，排查方向会被彻底引偏。
+        List<PortBindingRecord> portBindings = bindPorts(portResolutions);
+
         // ⑥ 本次装配独占的构建器与片段收集域 —— 保证幂等（R-T4）
         AgentBuilder builder = builderFactory.get();
         if (builder == null) {
@@ -239,6 +346,10 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
         contributeBasePrompt(spec, domain);
 
         // ⑧ 在能力装配之前写入名称与模型 —— 使能力看到最终生效的取值
+        //    模型桥接必须<b>先于</b> builder.model() ——
+        //    框架在装配期即时解析模型标识，
+        //    那时若框架注册表里没有这个模型，装配直接失败。
+        registerModelBridge(spec, portResolutions);
         applyIdentity(spec, builder);
 
         // ⑨ 逐个校验并装配
@@ -271,7 +382,102 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
         }
 
         // ⑩ 构造装配结果
-        return new ImmutableAssembly(assembled, builder, domain.promptFragments(), portResolutions);
+        return new ImmutableAssembly(
+                assembled, builder, domain.promptFragments(), portResolutions, portBindings);
+    }
+
+    /**
+     * 把本次装配选中的模型提供方注册进框架的模型注册表。
+     *
+     * <p><b>为什么必须在 {@code builder.model()} 之前</b>：
+     * 框架在<b>装配期</b>就会解析模型标识
+     * （{@code HarnessAgent.Builder.model(String)} 即时解析）——
+     * 那时若框架注册表里没有这个模型，装配直接失败。
+     * 因此「注册」必须发生在装配之前，而不是首次调用时。
+     *
+     * <p><b>未接入模型端口绑定时什么都不做</b>：
+     * 未声明 {@code model.provider} 端口的部署，
+     * 应当继续用框架自带的厂商扩展 ——
+     * 强行注册一个降级模型会<b>顶替</b>框架的解析结果，
+     * 让「没配模型」变成「静默用降级模型」，那是不该发生的降级。
+     *
+     * @param spec            智能体定义
+     * @param portResolutions 本次装配的端口解析结果
+     */
+    private void registerModelBridge(AgentSpec spec, List<PortResolution> portResolutions) {
+        if (gatewayFactory == null || portResolutions.isEmpty()) {
+            return;
+        }
+        ModelSpec model = spec.model();
+        if (model == null || model.model() == null || model.model().isBlank()) {
+            return;
+        }
+        DefaultPortBindingContext bindingContext = new DefaultPortBindingContext(portRegistry);
+        Optional<io.github.itaudio.agentplatform.spi.model.AiGatewayPort> gateway =
+                ModelProviderPortBinder.assembleGateway(
+                        gatewayFactory, bindingContext, portResolutions);
+        if (gateway.isEmpty()) {
+            return;
+        }
+        ModelAssemblyWiring.registerModelBridge(
+                gateway.get(), resolveModelId(model), portResolutions);
+    }
+
+    /**
+     * 把端口解析出的实现接到能力侧的落点上。
+     *
+     * <p><b>为什么绑定失败必须抛异常而不是静默跳过</b>：
+     * 端口被解析出来却接不上能力，等于「部署配置选了实现，
+     * 但运行期用的是另一个」——
+     * 用户看到的症状（检索结果为空）远离病因（配置没生效）。
+     * 因此端口有落点却绑定不上时，<b>装配期失败</b>。
+     *
+     * <p><b>端口无能力侧落点时返回空</b>：
+     * 15 个端口中大部分供评测流程、部署编排等<b>非智能体运行期</b>使用，
+     * 在能力层本就没有落点 —— 这不是错误。
+     *
+     * @param portResolutions 本次装配的端口解析结果
+     * @return 绑定记录列表；无绑定发生时返回空列表
+     * @throws IllegalStateException 绑定失败时抛出
+     */
+    private List<PortBindingRecord> bindPorts(List<PortResolution> portResolutions) {
+        if (portResolutions.isEmpty()) {
+            return List.of();
+        }
+        if (portRegistry == null) {
+            // resolvePorts 已在此时失败 —— 走到这里说明端口解析过。
+            throw new IllegalStateException(
+                    "端口已解析出实现，但装配未接入端口注册表 —— 接不上的配置会被无声吞掉");
+        }
+        CapabilityPortBinderRegistry binderRegistry = binderRegistry();
+        DefaultPortBindingContext bindingContext = new DefaultPortBindingContext(portRegistry);
+        capabilitySideTargets.ifPresent(targets -> bindingContext.registerInto(targets));
+
+        List<PortBindingRecord> bindings = new ArrayList<>(portResolutions.size());
+        for (PortResolution resolution : portResolutions) {
+            Optional<CapabilityPortBinder> binder = binderRegistry.binderOf(resolution.portId());
+            if (binder.isEmpty()) {
+                // 该端口在能力层无落点 —— 不是错误，跳过。
+                continue;
+            }
+            Optional<PortBindingResult> result = binder.get().bind(resolution, bindingContext);
+            result.ifPresent(binding -> bindings.add(binding.toRecord()));
+        }
+        return List.copyOf(bindings);
+    }
+
+    /**
+     * 返回本次装配使用的端口绑定器注册表。
+     *
+     * <p><b>为什么可以按需创建</b>：
+     * 绑定器注册表是无状态的策略集合，
+     * 每次装配创建一份不影响正确性（它不持有可变状态），
+     * 反而避免了「跨装配共享注册表导致绑定结果串味」。
+     *
+     * @return 端口绑定器注册表
+     */
+    private CapabilityPortBinderRegistry binderRegistry() {
+        return binderRegistryFactory.get();
     }
 
     /**
@@ -502,12 +708,14 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
      * @param builder 本次装配使用的构建器
      * @param promptFragments 本次装配收集到的提示词片段
      * @param portResolutions 本次装配的端口解析结果；缺省时视为空列表
+     * @param portBindings 本次装配的端口绑定结果；缺省时视为空列表
      */
     private record ImmutableAssembly(
             List<AgentCapability> capabilities,
             AgentBuilder builder,
             List<PromptFragment> promptFragments,
-            List<PortResolution> portResolutions) implements CapabilityAssembly {
+            List<PortResolution> portResolutions,
+            List<PortBindingRecord> portBindings) implements CapabilityAssembly {
 
         /**
          * 规范化构造：列表缺省时视为空列表。
@@ -516,11 +724,17 @@ public final class DefaultCapabilityRegistry implements CapabilityRegistry {
             capabilities = capabilities == null ? List.of() : List.copyOf(capabilities);
             promptFragments = promptFragments == null ? List.of() : List.copyOf(promptFragments);
             portResolutions = portResolutions == null ? List.of() : List.copyOf(portResolutions);
+            portBindings = portBindings == null ? List.of() : List.copyOf(portBindings);
         }
 
         @Override
         public List<PortResolution> portResolutions() {
             return portResolutions;
+        }
+
+        @Override
+        public List<PortBindingRecord> portBindings() {
+            return portBindings;
         }
     }
 }

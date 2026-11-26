@@ -60,7 +60,7 @@ class McpToolGatewayRedactionTest {
     }
 
     @Test
-    @DisplayName("Minor 9 多个敏感键形���都要脱敏")
+    @DisplayName("Minor 9 多个敏感键形态都要脱敏")
     void everySensitiveArgumentKeyIsMasked() {
         RecordingAuditSink sink = new RecordingAuditSink();
         McpToolGateway gateway = gatewayFor(sink);

@@ -28,6 +28,26 @@ public final class KnowledgeProviderRegistry {
     private final Map<String, KnowledgeProvider> providers = new LinkedHashMap<>();
 
     /**
+     * 部署级默认后端 —— 由端口绑定阶段写入。
+     *
+     * <p><b>为什么需要它</b>：
+     * 能力配置 {@code rag.generic.provider} 的取值域是<b>封闭枚举</b>
+     * （{@code http-retrieval} / {@code local-lexical} / {@code in-memory} / {@code default}），
+     * 端口实现标识（{@code knowledge.retriever.pgvector}）<b>写不进去</b> ——
+     * 解析期的语义校验会直接拒绝。
+     *
+     * <p>于是部署侧选了 pgvector 之后，正确的语义不是「让用户去改能力配置」，
+     * 而是「<b>部署级选定的后端成为能力配置的 {@code default} 含义所指的那个后端</b>」：
+     * 智能体定义里写的仍是 {@code provider: default}（中性表述），
+     * 而运行期实际用的是部署侧选定的实现。
+     * 这正是「后端选择来自部署配置，不来自智能体定义」这条约束的落地形态。
+     *
+     * <p><b>为空表示未接入端口绑定</b>：此时 {@code default} 仍指
+     * 构造注入的那个后端 —— 既有行为完全不变。
+     */
+    private volatile KnowledgeProvider deploymentDefault;
+
+    /**
      * 注册一个知识检索后端。
      *
      * @param provider 后端实现；不可为 {@code null}
@@ -40,6 +60,42 @@ public final class KnowledgeProviderRegistry {
         }
         providers.put(provider.id(), provider);
         return this;
+    }
+
+    /**
+     * 登记<b>部署级默认后端</b> —— 端口绑定阶段写入。
+     *
+     * <p><b>为什么是「部署级」而不是「又一个普通后端」</b>：
+     * 能力配置 {@code provider} 的取值域是封闭枚举，
+     * 端口实现标识写不进那个枚举。
+     * 因此端口选中的实现必须占据 {@code default} 这个<b>中性槽位</b>：
+     * 智能体定义里写的仍是 {@code provider: default}，
+     * 而运行期实际用的是部署侧选定的实现。
+     *
+     * <p><b>与 {@link #register(KnowledgeProvider)} 的区别</b>：
+     * 普通注册让后端「可以被点名选中」，
+     * 本方法让后端「成为默认的那个」——
+     * 两者不是一回事，前者服务于枚举内的具名取值，后者服务于部署级选择。
+     *
+     * @param provider 部署级默认后端；不可为 {@code null}
+     * @return 本注册表（便于链式调用）
+     * @throws IllegalArgumentException 后端为 {@code null} 时抛出
+     */
+    public KnowledgeProviderRegistry registerDeploymentDefault(KnowledgeProvider provider) {
+        if (provider == null) {
+            throw new IllegalArgumentException("部署级默认知识检索后端不能为空");
+        }
+        this.deploymentDefault = provider;
+        return this;
+    }
+
+    /**
+     * 返回部署级默认后端。
+     *
+     * @return 部署级默认后端；未接入端口绑定时返回空
+     */
+    public Optional<KnowledgeProvider> deploymentDefault() {
+        return Optional.ofNullable(deploymentDefault);
     }
 
     /**

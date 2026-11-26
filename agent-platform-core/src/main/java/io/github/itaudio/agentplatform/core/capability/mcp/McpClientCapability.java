@@ -17,6 +17,7 @@ import io.github.itaudio.agentplatform.spi.mcp.McpRateLimiter;
 import io.github.itaudio.agentplatform.spi.mcp.McpServerSpec;
 import io.github.itaudio.agentplatform.spi.mcp.McpToolDescriptor;
 import io.github.itaudio.agentplatform.spi.mcp.McpToolInvoker;
+import io.github.itaudio.agentplatform.spi.mcp.McpToolInvoker;
 import io.github.itaudio.agentplatform.spi.mcp.McpToolPolicy;
 import io.github.itaudio.agentplatform.spi.mcp.McpToolResult;
 import io.github.itaudio.agentplatform.spi.mcp.McpTransport;
@@ -201,6 +202,20 @@ public final class McpClientCapability implements AgentCapability, ConfigKeyAwar
     /** 审计出口 —— 每次调用都经此留痕。 */
     private final McpAuditSink auditSink;
 
+    /**
+     * MCP 工具调用器注册表 —— 承载端口选中的调用器。
+     *
+     * <p><b>为什么需要它</b>：
+     * {@code orchestration.mcp} 端口的实现（如真实调用器、降级兜底器）
+     * 在端口层被解析出来，
+     * 而能力侧需要一个<b>受控调用入口</b> ——
+     * 工具调用必须经由权限策略 → 限流 → 调用 → 审计这条唯一通路，
+     * 直接把端口实现塞进客户端工厂会绕过治理三件套。
+     *
+     * <p>可为空：只有接入端口绑定时才会有内容。
+     */
+    private final McpToolInvokerRegistry invokerRegistry;
+
     /** 本次装配是否声明并装配了本能力。 */
     private volatile boolean assembled;
 
@@ -224,6 +239,27 @@ public final class McpClientCapability implements AgentCapability, ConfigKeyAwar
      * @throws IllegalArgumentException 参数为 {@code null} 时抛出
      */
     public McpClientCapability(McpClientFactory clientFactory, McpAuditSink auditSink) {
+        this(clientFactory, auditSink, null);
+    }
+
+    /**
+     * 构造 MCP 客户端能力 —— 接入 MCP 工具调用器注册表。
+     *
+     * <p><b>为什么多了注册表</b>：
+     * {@code orchestration.mcp} 端口的实现经绑定阶段登记在本注册表上，
+     * 能力装配期从中取出实际生效的调用器。
+     * 注册表为空表示未接入端口绑定 ——
+     * 此时能力仍用自己构造的受控网关，行为与既有完全一致。
+     *
+     * @param clientFactory   MCP 客户端工厂；不可为 {@code null}
+     * @param auditSink       审计出口；不可为 {@code null}
+     * @param invokerRegistry MCP 工具调用器注册表；可为空
+     * @throws IllegalArgumentException 参数非法时抛出
+     */
+    public McpClientCapability(
+            McpClientFactory clientFactory,
+            McpAuditSink auditSink,
+            McpToolInvokerRegistry invokerRegistry) {
         if (clientFactory == null) {
             throw new IllegalArgumentException("MCP 客户端工厂不能为空");
         }
@@ -232,6 +268,7 @@ public final class McpClientCapability implements AgentCapability, ConfigKeyAwar
         }
         this.clientFactory = clientFactory;
         this.auditSink = auditSink;
+        this.invokerRegistry = invokerRegistry;
     }
 
     @Override
@@ -373,13 +410,35 @@ public final class McpClientCapability implements AgentCapability, ConfigKeyAwar
         this.registeredTools.putAll(selected);
 
         McpToolGateway toolGateway = new McpToolGateway(
-                connectedClients, policy, rateLimiter, auditSink, subjectOf(context));
+                connectedClients, policy, rateLimiter, auditSink, subjectOf(context),
+                resolvePortInvoker());
         selected.values().forEach(toolGateway::register);
         this.gateway = toolGateway;
         this.currentContext = context;
 
         platformBuilder.mcpTools(List.copyOf(selected.values()), toolGateway);
         this.assembled = true;
+    }
+
+    /**
+     * 解析本次装配生效的<b>端口调用器</b>。
+     *
+     * <p><b>为什么端口调用器优先</b>：
+     * 部署侧通过 {@code orchestration.mcp} 端口选定了调用实现时，
+     * 那个实现才是实际生效的调用能力 ——
+     * 否则「部署配置选了 MCP 调用实现」与「能力实际用自己连的客户端」
+     * 会同时成立，配置写了却不生效。
+     *
+     * <p><b>未接入端口绑定时返回空</b>：
+     * 调用经客户端发起，既有行为完全不变。
+     *
+     * @return 端口调用器；未接入端口绑定时返回空
+     */
+    private McpToolInvoker resolvePortInvoker() {
+        if (invokerRegistry == null) {
+            return null;
+        }
+        return invokerRegistry.deploymentDefault().orElse(null);
     }
 
     /**

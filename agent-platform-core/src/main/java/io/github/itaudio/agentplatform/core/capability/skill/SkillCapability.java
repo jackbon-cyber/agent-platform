@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -143,6 +144,13 @@ public final class SkillCapability implements AgentCapability, ConfigKeyAwareCap
      */
     private final SkillScanner scanner;
 
+    /**
+     * 技能安全扫描器注册表 —— 承载端口桥接后的扫描器。
+     *
+     * <p>可为空：只有接入端口绑定时才会有内容。
+     */
+    private final SkillScannerRegistry scannerRegistry;
+
     /** 时钟。 */
     private final Clock clock;
 
@@ -209,6 +217,31 @@ public final class SkillCapability implements AgentCapability, ConfigKeyAwareCap
      */
     public SkillCapability(
             SkillRepositoryRegistry repositoryRegistry, SkillScanner scanner, Clock clock) {
+        this(repositoryRegistry, scanner, null, clock);
+    }
+
+    /**
+     * 以给定来源注册表、扫描器、扫描器注册表与时钟创建。
+     *
+     * <p><b>为什么多了扫描器注册表</b>：
+     * {@code security.threat} 端口的实现经<b>契约桥接</b>后
+     * 成为一个 {@link SkillScanner}，落在扫描器注册表上 ——
+     * 能力装配期从那里取出实际生效的扫描器。
+     * 注册表为空表示未接入端口绑定，
+     * 此时扫描器仍由构造注入或平台内置保守扫描器提供 ——
+     * 既有行为完全不变。
+     *
+     * @param repositoryRegistry 来源注册表；不可为 {@code null}
+     * @param scanner             安全扫描器；可为空（此时回退到平台内置的保守扫描器）
+     * @param scannerRegistry     安全扫描器注册表；可为空（此时不支持端口桥接的扫描器）
+     * @param clock               时钟；不可为 {@code null}
+     * @throws IllegalArgumentException 参数非法时抛出
+     */
+    public SkillCapability(
+            SkillRepositoryRegistry repositoryRegistry,
+            SkillScanner scanner,
+            SkillScannerRegistry scannerRegistry,
+            Clock clock) {
         if (repositoryRegistry == null) {
             throw new IllegalArgumentException("技能来源注册表不能为空");
         }
@@ -217,6 +250,7 @@ public final class SkillCapability implements AgentCapability, ConfigKeyAwareCap
         }
         this.repositoryRegistry = repositoryRegistry;
         this.scanner = scanner;
+        this.scannerRegistry = scannerRegistry;
         this.clock = clock;
         this.curator = new SkillCuratorService(scanner, clock, false);
         this.usageTracker = new SkillUsageTracker(clock);
@@ -622,6 +656,15 @@ public final class SkillCapability implements AgentCapability, ConfigKeyAwareCap
         }
         if (!scanEnabled) {
             return null;
+        }
+        // 端口桥接的扫描器优先 —— 部署侧选定了威胁扫描端口实现时，
+        // 那个实现才是实际生效的扫描器。
+        // 未接入端口绑定时，登记表为空，行为与既有完全一致。
+        if (scannerRegistry != null) {
+            Optional<SkillScanner> bridged = scannerRegistry.deploymentDefault();
+            if (bridged.isPresent()) {
+                return bridged.get();
+            }
         }
         // 未注入扫描器时回退到平台内置的保守扫描器 ——
         // 让「扫描通过 → 晋升」在生产中可达，而不是永远因缺少扫描器而失败。

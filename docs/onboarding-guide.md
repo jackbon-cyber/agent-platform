@@ -206,7 +206,6 @@ agent:
 
 **后端选择来自部署配置，不来自智能体定义。** 同一个 `agent.yaml`，
 在不同环境连不同的库 —— 这是配置驱动的意义。
-
 在应用的配置文件（`application.yml`）里写：
 
 ```yaml
@@ -242,7 +241,7 @@ agent-platform:
 | 写法 | 位置 | 用途 |
 |---|---|---|
 | **部署配置**（推荐） | `application.yml` 的 `agent-platform.ports.*` | 换环境连不同后端 |
-| **定义声明** | `agent.yaml` 的 `integrations[].ports` | 某个智能体特有��选择 |
+| **定义声明** | `agent.yaml` 的 `integrations[].ports` | 某个智能体特有的选择 |
 
 **优先级：部署配置 > 定义声明 > 默认实现 > 降级实现。**
 
@@ -276,6 +275,74 @@ integrations:
 **降级不是静默的** —— 装配快照会记下每个端口的落点与是否降级。
 「为什么这次装配用的是内存消息总线而不是 Kafka」，
 看快照就有答案，不用翻日志。
+
+### 端口选中的实现，怎么真正落到能力上（能力侧桥接）
+
+**这一节回答的是「配置选中了，它就一定生效吗」。**
+
+装配期有一条**能力侧桥接**（Capability-side Bridge）链路，
+它把「端口解析出的实现」接到「能力实际使用的注册表」上：
+
+```
+部署配置 agent-platform.ports.*   →   端口解析（选出实现）
+                                     ↓
+                              能力侧桥接（写进能力侧的注册表）
+                                     ↓
+                              能力运行期真的调用到那个实现
+```
+
+**为什么需要最后这一步**：
+能力配置 `rag.generic.provider` 的取值域是**封闭枚举**
+（`http-retrieval` / `local-lexical` / `in-memory` / `default`），
+端口实现标识（`knowledge.retriever.pgvector`）**写不进去**。
+
+于是正确的语义不是「让用户去改能力配置」，
+而是「**部署级选定的后端，成为能力配置里 `default` 这个中性槽位的实际所指**」：
+智能体定义里写的仍是 `provider: default`（中性表述），
+而运行期实际用的是部署侧选定的实现。
+
+**已接通的端口与它们的能力侧落点**：
+
+| 端口标识 | 能力侧落点 | 承接的能力 |
+|---|---|---|
+| `knowledge.retriever` | 知识检索后端注册表 | `rag.generic` |
+| `memory.semantic` | 长期记忆存储注册表 | `memory.longterm` |
+| `orchestration.mcp` | MCP 工具调用器注册表 | `mcp.client` |
+| `security.threat` | 技能安全扫描器注册表 | `skills` |
+| `model.provider` | 框架模型注册表 | 模型执行路径 |
+
+**其余 10 个端口在能力层没有落点** —— 它们供评测流程、部署编排、
+配置中心等**非智能体运行期**路径使用，不是缺陷。
+
+**怎么确认配置真的生效了**：
+
+装配快照的 `portBindings` 段记录了「接到了哪里」：
+
+```json
+{
+  "portResolutions": [
+    {"portId": "knowledge.retriever", "implementationId": "knowledge.retriever.pgvector"}
+  ],
+  "portBindings": [
+    {
+      "portId": "knowledge.retriever",
+      "implementationId": "knowledge.retriever.pgvector",
+      "capabilityId": "rag.generic",
+      "bindingTarget": "知识检索后端注册表"
+    }
+  ]
+}
+```
+
+两段合起来才回答了完整的问题：
+**「用了哪个实现」**（`portResolutions`）+ **「它进了哪个能力」**（`portBindings`）。
+
+**排查「我明明配了怎么没用上」的顺序**：
+
+1. 看快照 `portResolutions` —— 端口解析选中的是不是你配的那个？
+2. 看快照 `portBindings` —— 绑到了哪个能力侧落点？空的话说明该端口在能力层无落点。
+3. 看能力配置 —— `rag.generic.provider` 写的是 `default`（中性表述）吗？
+   写成别的具名值会**绕过**端口选中的实现。
 
 ### 端口与实现全表（供选型参考）
 

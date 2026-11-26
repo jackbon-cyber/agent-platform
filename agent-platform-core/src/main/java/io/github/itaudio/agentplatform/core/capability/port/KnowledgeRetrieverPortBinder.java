@@ -62,7 +62,12 @@ public final class KnowledgeRetrieverPortBinder implements CapabilityPortBinder 
                             + "，实际 " + instance.get().getClass().getSimpleName() + "）");
         }
         KnowledgeProviderRegistry target = registry.get();
-        target.register(
+        // 登记为<b>部署级默认后端</b>，而不是又一个普通后端 ——
+        // 能力配置 provider 的取值域是封闭枚举，
+        // 端口实现标识写不进那个枚举；
+        // 因此它必须占据 default 这个中性槽位，
+        // 让「部署配置选了 pgvector」在运行期真的生效。
+        target.registerDeploymentDefault(
                 new RetrieverPortKnowledgeProvider(retriever, resolution.implementationId()));
         return Optional.of(PortBindingResult.of(
                 resolution, RagCapability.CAPABILITY_ID, BINDING_TARGET));

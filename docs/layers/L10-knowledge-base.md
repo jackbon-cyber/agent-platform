@@ -38,6 +38,24 @@ mvn -pl agent-platform-adapter test -Dtest=KnowledgeRetrieverContractTest
 
 **接企业已有知识库**（很多企业已有文档平台）：实现为 `KnowledgeProvider`（业务级供给）或 `KnowledgeRetrieverPort`（检索机制）。两者的分工见 [ADR-0005](../adr/ADR-0005-port-naming-convergence.md)。
 
+**换向量库后，怎么确认它真的生效了**：
+
+部署配置选中的检索实现，会经**能力侧桥接**接到 `rag.generic` 的知识检索后端注册表 ——
+`KnowledgeRetrieverPort` 与 `KnowledgeProvider` 是两个不同契约，
+中间有一层契约桥接（`RetrieverPortKnowledgeProvider`）做适配。
+
+因此智能体定义里写的仍是中性表述：
+
+```yaml
+capabilities:
+  - id: rag.generic
+    config:
+      provider: default          # ← 中性表述，实际用的是部署配置选中的那个
+```
+
+**确认方式**：看装配快照的 `portBindings` 段 ——
+它记录了「端口选中的实现接到了哪个能力侧落点」。
+
 **信创环境**：抽象扩展点已就绪，但**实际适配待立项** —— 见 [known-limitations.md](../known-limitations.md) 第一节。
 
 ## 常见坑

@@ -1,5 +1,6 @@
 package io.github.itaudio.agentplatform.core.capability.port;
 
+import io.github.itaudio.agentplatform.core.capability.memory.LongTermMemoryCapability;
 import io.github.itaudio.agentplatform.core.capability.memory.LongTermStoreRegistry;
 import io.github.itaudio.agentplatform.spi.memory.SemanticMemoryStorePort;
 import io.github.itaudio.agentplatform.spi.port.PortResolution;
@@ -62,8 +63,13 @@ public final class SemanticMemoryPortBinder implements CapabilityPortBinder {
                             + "，实际 " + instance.get().getClass().getSimpleName() + "）");
         }
         LongTermStoreRegistry target = registry.get();
-        target.register(resolution.implementationId(), store);
+        // 登记为<b>部署级默认存储</b>，而不是又一个普通存储 ——
+        // 能力配置 store 的取值域是封闭枚举，
+        // 端口实现标识写不进那个枚举；
+        // 因此它必须占据中性槽位，
+        // 让「部署配置选了 pgvector」在运行期真的生效。
+        target.registerDeploymentDefault(store);
         return Optional.of(PortBindingResult.of(
-                resolution, "capability.memory.longterm", BINDING_TARGET));
+                resolution, LongTermMemoryCapability.CAPABILITY_ID, BINDING_TARGET));
     }
 }

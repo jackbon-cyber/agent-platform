@@ -53,6 +53,23 @@ void store(String scopeKey, SemanticMemory memory);
 
 **接企业已有记忆系统**：实现对应端口。注意作用域隔离的语义要对齐 —— 若对方的隔离模型不同，**适配层要做映射，而不是削弱隔离**。
 
+**换记忆存储后，怎么确认它真的生效了**：
+
+部署配置选中的语义记忆实现，会经**能力侧桥接**接到 `memory.longterm` 的长期记忆存储注册表
+（`SemanticMemoryStorePort` 本身就继承自 `LongTermStore`，所以是直接绑定，不需要契约桥接）。
+
+因此智能体定义里写的仍是中性表述：
+
+```yaml
+capabilities:
+  - id: memory.longterm
+    config:
+      store: IN_MEMORY          # ← 中性表述，实际用的是部署配置选中的那个
+```
+
+**确认方式**：看装配快照的 `portBindings` 段 ——
+它记录了「端口选中的实现接到了哪个能力侧落点」。
+
 ## 常见坑
 
 **坑 1：作用域由调用方传入**

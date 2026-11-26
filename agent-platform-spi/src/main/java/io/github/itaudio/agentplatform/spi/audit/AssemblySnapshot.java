@@ -1,5 +1,6 @@
 package io.github.itaudio.agentplatform.spi.audit;
 
+import io.github.itaudio.agentplatform.spi.port.PortBindingRecord;
 import io.github.itaudio.agentplatform.spi.port.PortResolution;
 import java.time.Duration;
 import java.time.Instant;
@@ -19,6 +20,11 @@ import java.util.Set;
  * 多记一段就断掉。新增分量对 Jackson 亦无害：
  * 旧 JSON 里没有 {@code portResolutions} 时它取缺省空列表。
  *
+ * <p><b>端口绑定段与解析段同构</b>：
+ * 解析段回答「选了谁」（端口层视角），
+ * 绑定段回答「接到了哪里」（能力层视角）。
+ * 两者合起来才能回答「这次装配到底用哪个实现、它进了哪个能力」。
+ *
  * @param agentId 智能体标识（取自定义的身份元数据）
  * @param specVersion 定义版本（取自定义的身份元数据）
  * @param enabledCapabilities 已启用能力标识集合
@@ -26,6 +32,7 @@ import java.util.Set;
  * @param timeouts 各项超时设定；键为超时项名称，值为时长
  * @param assembledAt 装配时间戳
  * @param portResolutions 本次装配的端口解析结果；缺省时视为空列表
+ * @param portBindings 本次装配的端口绑定结果；缺省时视为空列表
  */
 public record AssemblySnapshot(
         String agentId,
@@ -34,7 +41,8 @@ public record AssemblySnapshot(
         String effectiveModel,
         Map<String, Duration> timeouts,
         Instant assembledAt,
-        List<PortResolution> portResolutions) {
+        List<PortResolution> portResolutions,
+        List<PortBindingRecord> portBindings) {
 
     /**
      * 规范化构造：集合与映射缺省时补齐为空集合，避免 null 出现在本该非空的字段上。
@@ -47,6 +55,7 @@ public record AssemblySnapshot(
         enabledCapabilities = enabledCapabilities == null ? Set.of() : Set.copyOf(enabledCapabilities);
         timeouts = timeouts == null ? Map.of() : Map.copyOf(timeouts);
         portResolutions = portResolutions == null ? List.of() : List.copyOf(portResolutions);
+        portBindings = portBindings == null ? List.of() : List.copyOf(portBindings);
     }
 
     /**
@@ -71,5 +80,28 @@ public record AssemblySnapshot(
             Map<String, Duration> timeouts,
             Instant assembledAt) {
         this(agentId, specVersion, enabledCapabilities, effectiveModel, timeouts, assembledAt, List.of());
+    }
+
+    /**
+     * 兼容旧的七分量构造 —— 未记录端口绑定段的历史调用点继续可用。
+     *
+     * @param agentId 智能体标识
+     * @param specVersion 定义版本
+     * @param enabledCapabilities 已启用能力标识集合
+     * @param effectiveModel 实际生效的模型标识
+     * @param timeouts 各项超时设定
+     * @param assembledAt 装配时间戳
+     * @param portResolutions 端口解析结果
+     */
+    public AssemblySnapshot(
+            String agentId,
+            String specVersion,
+            Set<String> enabledCapabilities,
+            String effectiveModel,
+            Map<String, Duration> timeouts,
+            Instant assembledAt,
+            List<PortResolution> portResolutions) {
+        this(agentId, specVersion, enabledCapabilities, effectiveModel, timeouts,
+                assembledAt, portResolutions, List.of());
     }
 }

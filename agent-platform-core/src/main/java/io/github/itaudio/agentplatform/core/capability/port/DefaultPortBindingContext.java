@@ -108,6 +108,42 @@ public final class DefaultPortBindingContext implements PortBindingContext {
     }
 
     /**
+     * 把能力侧落点集合中的全部注册表登记进本上下文。
+     *
+     * <p><b>为什么需要这一步</b>：
+     * 能力侧注册表由 {@code DefaultCapabilityWiring} 创建，
+     * 而绑定器需要经 {@link PortBindingContext#registry(Class)} 取到它们 ——
+     * 本方法是把「装配期创建出来的落点」与「绑定器看得见的落点」接上的那一步。
+     *
+     * @param targets 能力侧落点集合；不可为 {@code null}
+     * @throws IllegalArgumentException 参数为 {@code null} 时抛出
+     */
+    public void registerInto(CapabilitySideTargets targets) {
+        if (targets == null) {
+            throw new IllegalArgumentException("能力侧落点集合不能为空");
+        }
+        for (Class<?> registryType : targets.registeredTargetTypes()) {
+            registerTargetOf(targets, registryType);
+        }
+    }
+
+    /**
+     * 登记单个能力侧落点 —— 按类型取出后写入本上下文。
+     *
+     * <p><b>为什么单独提取</b>：
+     * {@code registerRegistry} 的类型参数是 {@code <T>}，
+     * 而落点集合返回的是通配符类型的 {@code Class<?>} ——
+     * 直接调用会因类型推断失败。单独提取后，
+     * 泛型在方法内部被约束为 {@code Object}，调用得以成立。
+     *
+     * @param targets      能力侧落点集合
+     * @param registryType 注册表类型
+     */
+    private <T> void registerTargetOf(CapabilitySideTargets targets, Class<T> registryType) {
+        targets.find(registryType).ifPresent(registry -> registerRegistry(registryType, registry));
+    }
+
+    /**
      * 记录一条绑定结果。
      *
      * @param result 绑定结果；不可为 {@code null}

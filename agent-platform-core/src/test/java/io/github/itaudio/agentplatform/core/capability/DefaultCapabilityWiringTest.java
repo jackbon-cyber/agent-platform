@@ -148,7 +148,7 @@ class DefaultCapabilityWiringTest {
             // 断言却仍然要求它不是 container —— 用例与实现的契约在环境变化后失配。
             assertThat(selection.backendId())
                     .as("docker daemon 真实可达时，探测必须选中容器化后端 —— "
-                            + "否则真实可用���后端会被白白丢弃")
+                            + "否则真实可用的后端会被白白丢弃")
                     .isEqualTo("container");
             assertThat(selection.available()).isTrue();
             return;

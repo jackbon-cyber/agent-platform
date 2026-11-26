@@ -1,5 +1,6 @@
 package io.github.itaudio.agentplatform.spi.capability;
 
+import io.github.itaudio.agentplatform.spi.port.PortBindingRecord;
 import io.github.itaudio.agentplatform.spi.port.PortResolution;
 import io.github.itaudio.agentplatform.spi.prompt.PromptFragment;
 import java.util.List;
@@ -47,6 +48,26 @@ public interface CapabilityAssembly {
      * @return 端口解析结果列表；未接入端口解析时返回空列表
      */
     default List<PortResolution> portResolutions() {
+        return List.of();
+    }
+
+    /**
+     * 返回本次装配的<b>端口绑定结果</b>，按绑定先后排列。
+     *
+     * <p><b>它与 {@link #portResolutions()} 的分工</b>：
+     * 端口解析结果回答「选了谁」（端口层的视角），
+     * 绑定结果回答「接到了哪里」（能力层的视角）。
+     * 两者合起来才构成完整的「装配结果可追溯」——
+     * 快照据此能同时回答「用了哪个实现」与「它进了哪个能力」。
+     *
+     * <p><b>为什么用 default 而不是抽象方法</b>：
+     * 与 {@link #portResolutions()} 同理 ——
+     * 任何按本接口自行实现装配结果的第三方实现都不该因它而编译失败；
+     * 未接入端口绑定时返回空列表，而非让整份装配跑不起来。
+     *
+     * @return 端口绑定结果列表；未接入端口绑定时返回空列表
+     */
+    default List<PortBindingRecord> portBindings() {
         return List.of();
     }
 }

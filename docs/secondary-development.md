@@ -212,6 +212,219 @@ assertThat(resolution.degraded()).isFalse();
 
 `PortResolution` 里的 `degraded` 与 `degradationReason` 是成对的 —— 降级为 `true` 时，原因必须非空（见 `PortResolution` 的契约约束）。`AssemblySnapshot` 会记录本次装配实际选了哪些实现 —— 排查「我明明配了怎么没用上」时先看它。
 
+### 步骤 8：这个端口要接到哪个能力上？（能力侧桥接）
+
+**不是每个端口都需要这一步** —— 只有挂得上智能体运行期能力的端口才需要。
+
+判断口径：**这个端口的实现，运行期会被哪个能力调用？**
+
+| 端口 | 能力侧落点 | 桥接方式 |
+|---|---|---|
+| `knowledge.retriever` | 知识检索后端注册表 | **契约桥接**（端口契约 ≠ 能力契约） |
+| `memory.semantic` | 长期记忆存储注册表 | 直接绑定（端口契约继承自能力契约） |
+| `orchestration.mcp` | MCP 工具调用器注册表 | 直接绑定 |
+| `security.threat` | 技能安全扫描器注册表 | **契约桥接** |
+| `model.provider` | 框架模型注册表 | 特殊路径（经 `ModelAssemblyWiring`） |
+
+**其余 10 个端口在能力层没有落点** —— 它们供评测流程、部署编排、配置中心等
+**非智能体运行期**路径使用。**这不是缺陷**：能力层的落点是
+「智能体运行期会用到的那个注册表」，不是「所有注册表」。
+
+#### 8.1 已有落点的端口：直接用现成的绑定器
+
+如果你的端口已经在上面那张表里，**不需要写任何桥接代码** ——
+`CapabilityPortBinderRegistry.createDefault()` 已经注册了对应的绑定器。
+
+你只需要：把你的实现登记进端口注册表（步骤 3 已做），并在部署配置里点名它。
+
+#### 8.2 新增落点：写一个绑定器
+
+**为什么要写成「一个端口一个绑定器」而不是在装配类里加 `if`**：
+加一种实现不应该让任何调度方法被修改（见 [架构约束 A3](adr/ADR-0007-layering-vs-deployment-unit.md)）。
+新增端口时**不改 `DefaultCapabilityWiring`**，而是在绑定器注册表加一条记录。
+
+```java
+// agent-platform-core/.../capability/port/MyPortBinder.java
+public final class MyPortBinder implements CapabilityPortBinder {
+
+    /** 能力侧落点描述 —— 写进装配快照，供事后追溯「接到了哪里」。 */
+    public static final String BINDING_TARGET = "我的能力侧注册表";
+
+    @Override
+    public String portId() {
+        return MyPort.PORT_ID;
+    }
+
+    @Override
+    public Set<String> supportedConfigValues() {
+        // 取值必须与实现标识同源，否则用户会写出一个永远匹配不上的值
+        return PortImplementationIds.ofPort(MyPort.PORT_ID);
+    }
+
+    @Override
+    public Optional<PortBindingResult> bind(
+            PortResolution resolution, PortBindingContext context) {
+
+        // ① 能力侧没有落点 → 返回空，不报错。
+        //    能力侧是否装配某个能力由智能体定义决定，
+        //    而端口是部署级的全局选择 —— 两者本就不必一一对应。
+        Optional<MyRegistry> registry = context.registry(MyRegistry.class);
+        if (registry.isEmpty()) {
+            return Optional.empty();
+        }
+
+        // ② 取端口实例。供给失败返回空 —— 那属于「降级」范畴，
+        //    由端口解析层负责记录降级事实，绑定层不重复判定。
+        Optional<Object> instance = context.supplyInstance(resolution.implementationId());
+        if (instance.isEmpty()) {
+            return Optional.empty();
+        }
+
+        // ③ 类型不符必须报错 —— 供给函数返回了错误类型的实例，
+        //    那是部署侧的错误，让它在这里暴露而不是运行期才炸。
+        if (!(instance.get() instanceof MyContract contract)) {
+            throw new IllegalStateException(
+                    "端口实现类型不符: " + resolution.implementationId());
+        }
+
+        // ④ 写进能力侧注册表。
+        //    「部署级默认」这一槽位是中性表述的落点：
+        //    能力配置里的封闭枚举写不进端口实现标识，
+        //    端口选中的实现必须占据这个槽位才能真正生效。
+        registry.get().registerDeploymentDefault(contract);
+
+        // ⑤ 返回绑定结果 —— 装配快照据此记录「接到了哪里」。
+        return Optional.of(PortBindingResult.of(
+                resolution, MyCapability.CAPABILITY_ID, BINDING_TARGET));
+    }
+}
+```
+
+**注册它**（`CapabilityPortBinderRegistry.createDefault()`）：
+
+```java
+registry.registerBinder(new MyPortBinder());
+```
+
+**如果能力侧还没有落点**（即：能力侧根本没有对应的注册表）：
+在 `DefaultCapabilityWiring` 里创建那个注册表，
+并经 `CapabilitySideTargets.register(...)` 登记为落点 ——
+绑定阶段靠它把实现接进能力。
+
+```java
+// DefaultCapabilityWiring：创建注册表并登记为落点
+LongTermStoreRegistry storeRegistry = new LongTermStoreRegistry();
+targets.register(storeRegistry);            // ← 落点登记，绑定阶段据此取用
+```
+
+> **落点登记是「按类型索引」的**：`CapabilitySideTargets` 用
+> `Map<Class<?>, Object>` 持有落点，绑定器经
+> `context.registry(MyRegistry.class)` 按类型取 ——
+> 新增一个注册表时，本类只需新增一条登记，契约面不随注册表数量膨胀。
+>
+> **注意**：登记必须发生在**能力构造之前** ——
+> 能力实例在构造时就按当时的注册表状态解析出生效后端，
+> 落点登记晚于能力构造，绑定器拿到的就是空注册表。
+
+#### 8.3 契约不一致时：写一个契约桥接
+
+端口契约与能力契约**不是同一抽象**时（如同 `KnowledgeRetrieverPort` 与 `KnowledgeProvider`），
+需要一层**契约桥接**：把端口实现适配成能力侧契约，再注册进去。
+
+```java
+// 桥接类：端口契约 → 能力侧契约
+public final class MyPortCapabilityProvider implements KnowledgeProvider {
+
+    /** 桥接后端标识前缀 —— 标识上就能区分「来自端口」与「能力侧原生」。 */
+    public static final String BRIDGED_BACKEND_ID_PREFIX = "port:";
+
+    private final MyPort delegate;
+
+    @Override
+    public List<KnowledgeDocument> retrieve(String knowledgeId, String query, int topK) {
+        // 把能力侧的调用翻译成端口侧的查询对象
+        MyQuery portQuery = MyQuery.of(knowledgeId, query, topK);
+        return toDocuments(delegate.retrieve(portQuery));
+    }
+
+    // 端口不提供的能力，必须**明确拒绝**而不是悄悄丢弃 ——
+    // 静默丢弃会让用户以为数据存进去了。
+    @Override
+    public KnowledgeDocument ingest(String knowledgeId, KnowledgeDocument document) {
+        throw new KnowledgeProviderException(
+                "该端口不提供入库能力（端口契约只有检索）；请改用支持入库的后端");
+    }
+}
+```
+
+**桥接的三条原则**：
+
+1. **能力侧没有的能力要明确拒绝** —— 不能悄悄丢弃。
+2. **不能编造数据** —— 端口不维护的集合返回空并说明原因，
+   编造会让调用方以为「这些来源都已入库」，进而漏判重复入库。
+3. **降级事实不重复判定** —— 可用性由装配期的端口解析负责，
+   桥接再判一次会出现「装配期判定可用、运行期判定不可用」的自相矛盾状态。
+
+#### 8.4 验证桥接真的生效了
+
+**「配置选了 → 能力真的调到了」这条因果链的最后一环必须单独守**：
+前三环任何一环断了，症状都是「检索结果为空」「记忆写不进去」——
+这些症状**远离病因**，排查方向会被彻底引偏。
+
+参考 `agent-platform-core/src/test/java/.../capability/port/CapabilityPortBridgeTest.java`
+的写法 —— 用**计数型假实现**（记录被调用次数）断言「能力真的调到了它」：
+
+```java
+@Test
+@DisplayName("桥接 端口选中的知识检索实现被能力真正调用")
+void portSelectedRetrieverIsActuallyInvokedByTheCapability() {
+    // ① 装配一个接了端口注册表与能力侧落点的注册表
+    CapabilitySideTargets targets = new CapabilitySideTargets();
+    DefaultCapabilityRegistry registry = new DefaultCapabilityRegistry(
+            HarnessAgentBuilder::new, portRegistry, explicitConfig, null, targets);
+    DefaultCapabilityWiring.registerInto(registry, wiringOptions(), targets);
+
+    // ② 装配
+    CapabilityAssembly assembly = registry.assemble(spec, context);
+
+    // ③ 调能力，断言假实现被调到了
+    RagCapability rag = capabilityOf(assembly, RagCapability.CAPABILITY_ID);
+    rag.retrieve("kb-1", "检索词");
+    assertThat(retriever.invocations()).isGreaterThan(0);
+}
+```
+
+**注意**：断言必须用**同一次装配**的能力实例。
+若断言时重新装配一次，拿到的会是另一次装配的产物 ——
+那样断言的是「另一次装配」，不是「本次装配」。
+
+#### 8.5 绑定结果会进装配快照（可追溯）
+
+绑定不是「悄悄发生」的 —— 每一次成功的绑定都会产出一条
+`PortBindingRecord`，经 `AssemblySnapshot.portBindings()` 落盘：
+
+```json
+{
+  "portId": "knowledge.retriever",
+  "implementationId": "knowledge.retriever.pgvector",
+  "capabilityId": "rag.generic",
+  "bindingTarget": "知识检索后端注册表",
+  "degraded": false
+}
+```
+
+| 字段 | 回答的问题 |
+|---|---|
+| `portId` / `implementationId` | 用了哪个实现 |
+| `capabilityId` | 接到了哪个能力 |
+| `bindingTarget` | 写进了哪个注册表 |
+| `degraded` / `degradationReason` | 接上去的是不是降级实现 |
+
+**`degraded=true` 是重要信号**：它意味着端口解析阶段已经判定
+该实现不可用并切到了降级实现，绑定层把这个事实**原样传递**到快照 ——
+绑定层不重复判定可用性，避免出现
+「装配期判定可用、运行期判定不可用」的自相矛盾状态。
+
 ---
 
 ## 二、新增一个业务 Skill

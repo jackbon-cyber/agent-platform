@@ -54,6 +54,15 @@ public final class McpToolGateway implements McpToolInvoker {
     /** 调用主体。 */
     private final String subject;
 
+    /**
+     * 端口选中的工具调用器 —— 实际调用经由它发起。
+     *
+     * <p><b>为什么可为空</b>：
+     * 未接入端口绑定时，调用直接经由客户端发起 ——
+     * 既有行为完全不变。
+     */
+    private final McpToolInvoker delegate;
+
     /** 工具调用名 → 描述。 */
     private final Map<String, McpToolDescriptor> descriptors = new LinkedHashMap<>();
 
@@ -93,6 +102,58 @@ public final class McpToolGateway implements McpToolInvoker {
         this.rateLimiter = rateLimiter;
         this.auditSink = auditSink;
         this.subject = subject;
+        this.delegate = null;
+    }
+
+    /**
+     * 构造调用网关 —— 实际调用委派给端口选中的调用器。
+     *
+     * <p><b>为什么网关不自己发请求</b>：
+     * 端口实现（{@code McpToolInvokerAdapter}）负责调用能力本身
+     * （连服务器、参数校验、超时、结果归一），
+     * 网关负责受控调用语义（权限 → 限流 → 调用 → 审计）。
+     * 两者分工明确：治理链路留在平台侧，调用能力可插拔。
+     *
+     * <p><b>为什么仍然保留客户端集合</b>：
+     * 端口实现未接入时，调用经客户端发起 ——
+     * 两条通路的治理顺序完全一致。
+     *
+     * @param clients    服务器名称 → 客户端；不可为 {@code null}
+     * @param policy     工具权限策略；不可为 {@code null}
+     * @param rateLimiter 速率限制器；不可为 {@code null}
+     * @param auditSink  审计出口；不可为 {@code null}
+     * @param subject    调用主体；不可为空白
+     * @param delegate   端口选中的调用器；为 {@code null} 时经客户端调用
+     * @throws IllegalArgumentException 参数非法时抛出
+     */
+    public McpToolGateway(
+            Map<String, McpClient> clients,
+            McpToolPolicy policy,
+            McpRateLimiter rateLimiter,
+            McpAuditSink auditSink,
+            String subject,
+            McpToolInvoker delegate) {
+        if (clients == null) {
+            throw new IllegalArgumentException("MCP 客户端集合不能为空");
+        }
+        if (policy == null) {
+            throw new IllegalArgumentException("MCP 工具权限策略不能为空");
+        }
+        if (rateLimiter == null) {
+            throw new IllegalArgumentException("MCP 速率限制器不能为空");
+        }
+        if (auditSink == null) {
+            throw new IllegalArgumentException("MCP 审计出口不能为空");
+        }
+        if (subject == null || subject.isBlank()) {
+            throw new IllegalArgumentException("MCP 调用主体不能为空");
+        }
+        this.clients = Map.copyOf(clients);
+        this.policy = policy;
+        this.rateLimiter = rateLimiter;
+        this.auditSink = auditSink;
+        this.subject = subject;
+        this.delegate = delegate;
     }
 
     /**
@@ -142,9 +203,13 @@ public final class McpToolGateway implements McpToolInvoker {
         }
 
         // ③ 实际调用。
-        McpClient client = clientFor(qualifiedName);
+        //    端口选中的调用器在场时由它发起 —— 调用能力可插拔；
+        //    不在场时经客户端发起 —— 既有行为不变。
+        //    两条通路的治理顺序完全一致（权限 → 限流 → 调用 → 审计）。
         try {
-            McpToolResult result = client.invoke(qualifiedName, argumentsOrEmpty);
+            McpToolResult result = delegate != null
+                    ? delegate.invoke(qualifiedName, argumentsOrEmpty)
+                    : clientFor(qualifiedName).invoke(qualifiedName, argumentsOrEmpty);
             McpCallStatus status = result.isError() ? McpCallStatus.TOOL_FAILED : McpCallStatus.SUCCESS;
             auditSink.record(new McpAuditRecord(
                     subject, qualifiedName, summary, status, Instant.now()));

@@ -69,7 +69,7 @@ public record ChromaHit(String sourceId, double score, String snippet) {
      * <p><b>为什么按最短列截断</b>：
      * Chroma 的四个平行数组理论等长，但服务端裁剪或异常时可能出现长度不一致。
      * 此时以最短列为准 —— 多出来的行缺少必要字段，
-     * 造出来���命中会带着空来源标识流进答案，那比少几条更糟。
+     * 造出来的命中会带着空来源标识流进答案，那比少几条更糟。
      *
      * @param ids       来源标识列
      * @param documents 文档列

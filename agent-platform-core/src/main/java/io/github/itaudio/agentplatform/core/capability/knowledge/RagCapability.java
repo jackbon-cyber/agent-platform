@@ -12,6 +12,7 @@ import io.github.itaudio.agentplatform.spi.prompt.PromptPriority;
 import io.github.itaudio.agentplatform.spec.KnowledgeProviderIds;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -510,12 +511,13 @@ public final class RagCapability implements AgentCapability, ConfigKeyAwareCapab
      */
     private KnowledgeProvider resolveConfiguredProvider(String configuredProvider) {
         if (PROVIDER_DEFAULT.equals(configuredProvider)) {
-            if (!defaultProvider.available()) {
+            KnowledgeProvider effective = effectiveDefaultProvider();
+            if (!effective.available()) {
                 throw new IllegalStateException(
                         "能力 " + CAPABILITY_ID + " 的默认知识检索后端在当前环境不可用: "
-                                + defaultProvider.id() + "（装配失败，不做静默回退）");
+                                + effective.id() + "（装配失败，不做静默回退）");
             }
-            return defaultProvider;
+            return effective;
         }
         if (PROVIDER_IN_MEMORY.equals(configuredProvider)) {
             return new io.github.itaudio.agentplatform.spi.knowledge.InMemoryKnowledgeProvider();
@@ -527,6 +529,31 @@ public final class RagCapability implements AgentCapability, ConfigKeyAwareCapab
         }
         // registry.resolve 会在未注册或不可用时抛出并指明不可用 —— 不回退。
         return registry.resolve(configuredProvider);
+    }
+
+    /**
+     * 返回<b>当前生效的默认后端</b>。
+     *
+     * <p><b>为什么不是「构造注入的那个」</b>：
+     * 部署侧通过端口选定了具体实现（如 pgvector）时，
+     * 那个实现必须成为 {@code provider: default} 的实际所指 ——
+     * 否则「部署配置选了 pgvector」与「能力实际用本地词形检索」
+     * 会同时成立，配置写了却不生效，
+     * 而症状（检索结果为空）远离病因（配置没接上）。
+     *
+     * <p><b>优先级</b>：部署级默认（端口绑定写入）优先于构造注入的默认后端 ——
+     * 前者是<b>本次部署</b>的选择，后者只是<b>兜底</b>。
+     *
+     * @return 生效的默认后端
+     */
+    private KnowledgeProvider effectiveDefaultProvider() {
+        if (registry != null) {
+            Optional<KnowledgeProvider> deploymentDefault = registry.deploymentDefault();
+            if (deploymentDefault.isPresent()) {
+                return deploymentDefault.get();
+            }
+        }
+        return defaultProvider;
     }
 
     /**

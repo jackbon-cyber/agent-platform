@@ -18,7 +18,7 @@ import org.springframework.test.context.ActiveProfiles;
  * <p><b>为什么要真起 Spring 上下文</b>：
  * 「配置里的 profile 有没有真的生效」这个问题，
  * 只有经过真实的属性绑定 → profile 解析 → 接口输出才能回答。
- * 直接调用 profile 解析函数验证的是逻辑，而���是「配置是否接上了」。
+ * 直接调用 profile 解析函数验证的是逻辑，而不是是「配置是否接上了」。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")

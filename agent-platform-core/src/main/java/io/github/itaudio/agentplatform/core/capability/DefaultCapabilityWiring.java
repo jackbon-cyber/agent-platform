@@ -4,15 +4,20 @@ import io.github.itaudio.agentplatform.core.capability.knowledge.KnowledgeProvid
 import io.github.itaudio.agentplatform.core.capability.knowledge.RagCapability;
 import io.github.itaudio.agentplatform.core.capability.mcp.McpClientCapability;
 import io.github.itaudio.agentplatform.core.capability.mcp.McpServerCapability;
+import io.github.itaudio.agentplatform.core.capability.mcp.McpToolInvokerRegistry;
 import io.github.itaudio.agentplatform.core.capability.memory.EpisodicMemoryCapability;
 import io.github.itaudio.agentplatform.core.capability.memory.LongTermMemoryCapability;
+import io.github.itaudio.agentplatform.core.capability.memory.LongTermStoreRegistry;
 import io.github.itaudio.agentplatform.core.capability.memory.ShortTermMemoryCapability;
 import io.github.itaudio.agentplatform.core.capability.memory.WorkingMemoryCapability;
 import io.github.itaudio.agentplatform.core.capability.multiagent.MultiAgentCapability;
 import io.github.itaudio.agentplatform.core.capability.permission.PermissionCapability;
+import io.github.itaudio.agentplatform.core.capability.port.CapabilitySideTargets;
+import io.github.itaudio.agentplatform.core.capability.sandbox.SandboxBackendRegistry;
 import io.github.itaudio.agentplatform.core.capability.sandbox.SandboxCapability;
 import io.github.itaudio.agentplatform.core.capability.skill.SkillCapability;
 import io.github.itaudio.agentplatform.core.capability.skill.SkillRepositoryRegistry;
+import io.github.itaudio.agentplatform.core.capability.skill.SkillScannerRegistry;
 import io.github.itaudio.agentplatform.core.capability.tracing.TracingCapability;
 import io.github.itaudio.agentplatform.core.registry.DefaultCapabilityRegistry;
 import io.github.itaudio.agentplatform.adapter.knowledge.local.LocalLexicalKnowledgeProvider;
@@ -37,6 +42,7 @@ import io.github.itaudio.agentplatform.spi.sandbox.SandboxIsolationKey;
 import io.github.itaudio.agentplatform.spi.sandbox.SandboxPolicy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -150,13 +156,38 @@ public final class DefaultCapabilityWiring {
      */
     public static void registerInto(
             DefaultCapabilityRegistry registry, DefaultCapabilityWiringOptions options) {
+        registerInto(registry, options, new CapabilitySideTargets());
+    }
+
+    /**
+     * 把默认能力注册进给定的注册表，并<b>登记能力侧落点</b>。
+     *
+     * <p><b>为什么需要登记落点</b>：
+     * 端口绑定阶段要把「端口解析出的实现」接到「能力实际使用的注册表」，
+     * 而这些注册表是本方法创建的 ——
+     * 若不显式登记出来，绑定阶段就<b>够不着</b>它们，
+     * 于是端口选中的实现与能力实际使用的实现永远是两个东西：
+     * 配置改了不生效，且症状是「检索结果为空」这种远离病因的表现。
+     *
+     * @param registry 能力注册表；不可为 {@code null}
+     * @param options  部署选项；不可为 {@code null}
+     * @param targets  能力侧落点集合；不可为 {@code null}
+     * @throws IllegalArgumentException 参数非法时抛出
+     */
+    public static void registerInto(
+            DefaultCapabilityRegistry registry,
+            DefaultCapabilityWiringOptions options,
+            CapabilitySideTargets targets) {
         if (registry == null) {
             throw new IllegalArgumentException("能力注册表不能为空");
         }
         if (options == null) {
             throw new IllegalArgumentException("默认能力装配选项不能为空");
         }
-        for (AgentCapability capability : buildCapabilities(options).values()) {
+        if (targets == null) {
+            throw new IllegalArgumentException("能力侧落点集合不能为空");
+        }
+        for (AgentCapability capability : buildCapabilities(options, targets).values()) {
             registry.register(capability);
         }
     }
@@ -165,10 +196,11 @@ public final class DefaultCapabilityWiring {
      * 构造默认能力集合。
      *
      * @param options 部署选项
+     * @param targets 能力侧落点集合 —— 创建出来的注册表登记在此，供端口绑定阶段接入
      * @return 能力标识 → 能力实现 的映射
      */
     private static Map<String, AgentCapability> buildCapabilities(
-            DefaultCapabilityWiringOptions options) {
+            DefaultCapabilityWiringOptions options, CapabilitySideTargets targets) {
         Map<String, AgentCapability> capabilities = new LinkedHashMap<>();
 
         // ① 短时记忆与工作记忆 —— 无外部依赖，直接构造。
@@ -181,9 +213,15 @@ public final class DefaultCapabilityWiring {
         //    否则记忆会落到一个与租户无关的固定作用域上 ——
         //    那等于记忆能力「装了但不工作」。
         ScopeResolver scopeResolver = new TenantBoundScopeResolver(options);
+        // 长期记忆存储注册表 —— 端口绑定阶段要把
+        // {@code memory.semantic} 端口选中的实现接进来，
+        // 因此必须登记为能力侧落点。
+        LongTermStoreRegistry longTermStoreRegistry = new LongTermStoreRegistry();
+        targets.register(longTermStoreRegistry);
         capabilities.put(
                 LongTermMemoryCapability.CAPABILITY_ID,
-                new LongTermMemoryCapability(new InMemoryLongTermStore(scopeResolver)));
+                new LongTermMemoryCapability(
+                        longTermStoreRegistry, new InMemoryLongTermStore(scopeResolver), Clock.systemUTC()));
         capabilities.put(
                 EpisodicMemoryCapability.CAPABILITY_ID,
                 new EpisodicMemoryCapability(new InMemoryEpisodicStore(scopeResolver)));
@@ -193,15 +231,21 @@ public final class DefaultCapabilityWiring {
         //    若是两个实例，装配期按 provider 解析到的会是注册表里的那个（空的），
         //    而配置指向 default 时用的是构造注入的那个 —— 两份状态会分叉。
         KnowledgeProvider knowledgeProvider = new LocalLexicalKnowledgeProvider();
+        // 知识检索后端注册表 —— 端口绑定阶段要把
+        // {@code knowledge.retriever} 端口选中的实现接进来。
+        KnowledgeProviderRegistry knowledgeProviderRegistry =
+                new KnowledgeProviderRegistry().register(knowledgeProvider);
+        targets.register(knowledgeProviderRegistry);
         capabilities.put(
                 RagCapability.CAPABILITY_ID,
-                new RagCapability(
-                        new KnowledgeProviderRegistry().register(knowledgeProvider),
-                        knowledgeProvider));
+                new RagCapability(knowledgeProviderRegistry, knowledgeProvider));
 
         // ④ 沙箱 —— 后端由部署侧探测选择；都不可用时注入占位后端，
         //    由能力自身在装配期拒绝。
         SandboxBackendSelection sandbox = options.sandboxBackendSelector().select();
+        // 沙箱后端注册表 —— 端口绑定阶段要把沙箱后端接进来。
+        SandboxBackendRegistry sandboxBackendRegistry = new SandboxBackendRegistry();
+        targets.register(sandboxBackendRegistry);
         capabilities.put(
                 SandboxCapability.CAPABILITY_ID, new SandboxCapability(sandbox.backend()));
 
@@ -209,17 +253,29 @@ public final class DefaultCapabilityWiring {
         //    目录不存在时<b>不注册任何来源</b>：
         //    可用技能集为空是合法状态，装配失败才是缺陷。
         SkillRepositoryRegistry skillRegistry = new SkillRepositoryRegistry();
+        targets.register(skillRegistry);
         Path skillsRoot = Path.of(options.skillsRoot());
         if (Files.isDirectory(skillsRoot)) {
             skillRegistry.register(new FileSkillRepository(skillsRoot));
         }
+        // 技能安全扫描器注册表 —— 端口绑定阶段要把
+        // {@code security.threat} 端口选中的实现桥接后接进来。
+        SkillScannerRegistry skillScannerRegistry = new SkillScannerRegistry();
+        targets.register(skillScannerRegistry);
         capabilities.put(
-                SkillCapability.CAPABILITY_ID, new SkillCapability(skillRegistry));
+                SkillCapability.CAPABILITY_ID,
+                new SkillCapability(
+                        skillRegistry, null, skillScannerRegistry, Clock.systemUTC()));
 
         // ⑥ MCP 客户端 —— 默认工厂 + 进程内审计出口。
+        //    MCP 工具调用器注册表 —— 端口绑定阶段要把
+        //    {@code orchestration.mcp} 端口选中的实现接进来。
+        McpToolInvokerRegistry mcpInvokerRegistry = new McpToolInvokerRegistry();
+        targets.register(mcpInvokerRegistry);
         capabilities.put(
                 McpClientCapability.CAPABILITY_ID,
-                new McpClientCapability(new DefaultMcpClientFactory(), new InMemoryMcpAuditSink()));
+                new McpClientCapability(
+                        new DefaultMcpClientFactory(), new InMemoryMcpAuditSink(), mcpInvokerRegistry));
         // ⑦ MCP 服务端 —— 本期只做声明识别与工具参数校验，无外部依赖。
         capabilities.put(
                 McpServerCapability.CAPABILITY_ID, new McpServerCapability());

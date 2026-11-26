@@ -14,7 +14,7 @@ import java.util.Locale;
  * 因此本扫描器把这条条款变成<b>可执行的检查</b>：
  * 扫描产出文件，一旦发现疑似明文密钥即列出并让调用方失败。
  *
- * <p><b>判定规则</b>（宁��误报、绝不漏报）：
+ * <p><b>判定规则</b>（宁可误报、绝不漏报）：
  * <ol>
  *   <li>键名命中<b>凭据关键词</b>（{@code token} / {@code password} / {@code secret} /
  *       {@code apiKey} / {@code accessKey} / {@code credential} 等），

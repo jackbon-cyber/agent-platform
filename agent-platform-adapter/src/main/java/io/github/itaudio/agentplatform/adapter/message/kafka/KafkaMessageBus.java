@@ -643,7 +643,7 @@ public final class KafkaMessageBus implements MessageBusPort, java.io.Closeable 
     }
 
     /**
-     * 查���指定主题的全部分区。
+     * 查询指定主题的全部分区。
      *
      * <p><b>为什么查分区而不是订阅主题</b>：
      * 分配模式要求显式给出分区号，

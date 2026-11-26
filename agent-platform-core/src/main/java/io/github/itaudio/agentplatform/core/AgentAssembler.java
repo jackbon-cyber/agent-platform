@@ -184,7 +184,10 @@ public final class AgentAssembler {
      *   <li>{@code timeouts} —— 执行超时（{@code execution}）与会话超时（{@code session}）；</li>
      *   <li>{@code assembledAt} —— 装配时刻；</li>
      *   <li>{@code portResolutions} —— 本次装配的端口解析结果 ——
-     *       快照据此记录每个端口的落点，<b>降级事实因此显式可见</b>。</li>
+     *       快照据此记录每个端口的落点，<b>降级事实因此显式可见</b>；</li>
+     *   <li>{@code portBindings} —— 本次装配的端口绑定结果 ——
+     *       快照据此记录「端口选中的实现接到了能力侧哪个落点」，
+     *       与解析结果合起来构成完整的可追溯性。</li>
      * </ul>
      *
      * @param spec 智能体定义
@@ -207,7 +210,8 @@ public final class AgentAssembler {
                 effectiveModel(spec),
                 timeouts(spec),
                 Instant.now(clock),
-                assembly.portResolutions()));
+                assembly.portResolutions(),
+                assembly.portBindings()));
     }
 
     /**

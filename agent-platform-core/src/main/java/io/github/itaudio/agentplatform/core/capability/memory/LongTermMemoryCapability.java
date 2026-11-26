@@ -13,6 +13,7 @@ import io.github.itaudio.agentplatform.spi.prompt.PromptPriority;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -104,6 +105,11 @@ public final class LongTermMemoryCapability implements AgentCapability, ConfigKe
      *
      * <p><b>可为空</b>：只有当配置未指定存储时（缺省或 {@code IN_MEMORY}）
      * 才需要构造注入的存储。配置指定了存储时，<b>只从注册表取</b>。
+     *
+     * <p><b>它同时承载「部署级默认存储」</b>：
+     * 端口绑定阶段写入的部署级默认存储登记在本注册表上 ——
+     * 注册表是能力与部署侧之间唯一的信息通道，
+     * 让能力额外持有一份字段只会多出一个可能不同步的状态。
      */
     private final LongTermStoreRegistry storeRegistry;
 
@@ -330,6 +336,15 @@ public final class LongTermMemoryCapability implements AgentCapability, ConfigKe
      */
     private LongTermStore resolveConfiguredStore(String configuredStore) {
         if (STORE_IN_MEMORY.equals(configuredStore)) {
+            // 部署侧经端口选定了实现时，那个实现才是实际生效的存储 ——
+            // 否则「部署配置选了 pgvector」与「能力实际写进内存态存储」
+            // 会同时成立，配置写了却不生效。
+            if (storeRegistry != null) {
+                Optional<LongTermStore> deploymentDefault = storeRegistry.deploymentDefault();
+                if (deploymentDefault.isPresent()) {
+                    return deploymentDefault.get();
+                }
+            }
             return store;
         }
         if (storeRegistry == null) {

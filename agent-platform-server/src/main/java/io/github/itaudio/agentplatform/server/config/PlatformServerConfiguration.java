@@ -3,6 +3,7 @@ package io.github.itaudio.agentplatform.server.config;
 import io.github.itaudio.agentplatform.core.AgentAssembler;
 import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiring;
 import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiringOptions;
+import io.github.itaudio.agentplatform.core.capability.port.CapabilitySideTargets;
 import io.github.itaudio.agentplatform.core.registry.DefaultCapabilityRegistry;
 import io.github.itaudio.agentplatform.spi.capability.AgentInvoker;
 import io.github.itaudio.agentplatform.spi.port.PortRegistry;
@@ -319,19 +320,29 @@ public class PlatformServerConfiguration {
         PortAssemblyProperties properties = portProperties.getIfAvailable();
         Map<String, String> explicitConfig =
                 properties == null ? Map.of() : properties.explicitImplementations();
+        // 能力侧落点集合 —— 端口绑定阶段把解析出的实现写进这些注册表。
+        // 它与能力注册表由同一个入口创建，两者是同一次装配的两半。
+        CapabilitySideTargets capabilitySideTargets = new CapabilitySideTargets();
         DefaultCapabilityRegistry capabilityRegistry = registry == null
                 ? DefaultCapabilityRegistry.withAdapterBuilder()
                 : new DefaultCapabilityRegistry(
                         io.github.itaudio.agentplatform.adapter.HarnessAgentBuilder::new,
                         registry,
-                        explicitConfig);
+                        explicitConfig,
+                        null,
+                        capabilitySideTargets,
+                        // AI 网关工厂 —— 把端口选中的模型提供方组装成网关。
+                        // 由部署侧决定网关的构造方式（降级事件记录到哪里）。
+                        providers -> new io.github.itaudio.agentplatform.adapter.model.gateway
+                                .AiGatewayAdapter(providers));
         DefaultCapabilityWiring.registerInto(
                 capabilityRegistry,
                 new DefaultCapabilityWiringOptions(
                         DefaultCapabilityWiring.DEFAULT_SKILLS_ROOT,
                         DefaultCapabilityWiring.DEFAULT_MEMORY_OWNER_KEY,
                         tenantResolver,
-                        DefaultCapabilityWiring::selectSandboxBackend));
+                        DefaultCapabilityWiring::selectSandboxBackend),
+                capabilitySideTargets);
         return capabilityRegistry;
     }
 

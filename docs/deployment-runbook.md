@@ -466,6 +466,32 @@ agent-platform:
 **降级必须能被看见**：装配快照记录每个端口的落点与降级事实。
 「为什么这次装配用的是内存消息总线而不是 Kafka」，看快照就有答案。
 
+**第四条须知 —— 配置生效的最后一环（能力侧桥接）**：
+
+装配期有一条能力侧桥接链路，把「端口解析出的实现」接到「能力实际使用的注册表」上。
+**端口配置生效与否，看快照的 `portBindings` 段**：
+
+```json
+"portBindings": [
+  {
+    "portId": "knowledge.retriever",
+    "implementationId": "knowledge.retriever.pgvector",
+    "capabilityId": "rag.generic",
+    "bindingTarget": "知识检索后端注册表"
+  }
+]
+```
+
+| 快照现象 | 含义 | 处理 |
+|---|---|---|
+| `portResolutions` 里不是你配的实现 | 端口解析选错了 | 核对实现标识拼写与优先级 |
+| `portResolutions` 对、`portBindings` 空 | 该端口在能力层无落点 | 确认这个端口是否该挂到运行期能力上 |
+| `portBindings` 对、运行期行为仍是旧后端 | 能力配置写的是具名值，绕过了端口选中的实现 | 把 `rag.generic.provider` / `memory.longterm.store` 改回中性取值（`default` / `IN_MEMORY`） |
+
+**运维要点**：能力配置里的 `provider` / `store` 是**封闭枚举**，
+端口实现标识写不进去 —— 端口选中的实现占据的是「中性槽位」。
+因此**部署配置与能力配置各管一件事**：部署配置选实现，能力配置选「用不用中性槽位」。
+
 详见 [接入手册 §六](onboarding-guide.md)。
 
 ---
@@ -482,6 +508,7 @@ agent-platform:
 | 装配报「向量维度不匹配」 | 实现声明的维度与定义要求不符 | 对齐 `PortCapability.VECTOR_DIMENSION` |
 | 装配报「端口实现未注册」 | 部署配置的实现标识拼错了 | 对照接入手册 §六的实现全表核对标识 |
 | 装配报「缺少必需参数」 | 端口实现的依赖参数没配全 | 按报错列出的参数名补 `options` |
+| 端口配了但能力行为没变 | 能力配置写了具名后端，绕过了端口选中的实现 | 把 `rag.generic.provider` / `memory.longterm.store` 改回中性取值（`default` / `IN_MEMORY`）；并核对快照 `portBindings` 段 |
 | 改了 pom 的依赖方向后构建失败 | Enforcer 或分层守护拦住了 | 这是预期行为 —— 依赖方向是硬约束 |
 | 沙箱装配失败 | Docker daemon 与 K8s 集群都不可达 | 启动 Docker 服务，或检查 kubeconfig |
 | `docker compose build` 长时间无输出 | 在下载基础镜像（`maven:3.9-eclipse-temurin-21`、`eclipse-temurin:21-jre-jammy`），不是卡死 | `docker compose build --progress=plain` 看进度；若卡在 `transferring context` 且数值很大，说明 `.dockerignore` 失效了 —— 正常应在 1 MB 以内 |
@@ -499,6 +526,7 @@ agent-platform:
 - [ ] 沙箱后端可达（`docker version` / `kubectl version` 能成功）
 - [ ] 健康检查端点已被探活系统采集
 - [ ] 新增的实现已过契约测试并登记门禁
+- [ ] 装配快照的 `portBindings` 段符合预期 —— 端口选中的实现确实接到了对应能力
 - [ ] 已知限制清单已评审（见 [known-limitations.md](known-limitations.md)）
 
 ---

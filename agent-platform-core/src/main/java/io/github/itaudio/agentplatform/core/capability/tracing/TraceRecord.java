@@ -15,7 +15,7 @@ import java.util.Objects;
  * 把「哪个会话、哪次运行、哪一层、带了什么属性」以可序列化、可落盘、
  * 可检索的形式固定下来，使运维能离线回放一次交互。
  *
- * <p><b>属性值类型</b>：只允许字符串、布尔、��数、列表与映射，
+ * <p><b>属性值类型</b>：只允许字符串、布尔、数字、列表与映射，
  * 便于 JSONL 序列化；嵌套结构由 {@link CredentialRedactor} 递归脱敏。
  */
 public final class TraceRecord {

@@ -2,14 +2,14 @@
   "organization": {
     "name": "边检科技",
     "shortName": "bjkj",
-    "domain": "com.company.bj",
+    "domain": "io.github.itaudio",
     "product": "agent"
   },
   "coordinates": {
-    "groupId": "com.company.bj",
+    "groupId": "io.github.itaudio",
     "artifactIdPrefix": "agent-platform",
     "version": "1.0.0-SNAPSHOT",
-    "packageRoot": "com.company.bj"
+    "packageRoot": "io.github.itaudio"
   },
   "nexus": {
     "enabled": true,

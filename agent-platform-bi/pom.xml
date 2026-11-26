@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
 
   <parent>
-    <groupId>com.company.bj.agent</groupId>
+    <groupId>io.github.itaudio.agentplatform</groupId>
     <artifactId>agent-platform-parent</artifactId>
     <version>0.1.0-SNAPSHOT</version>
   </parent>
@@ -24,7 +24,7 @@
       这样「换一个向量库 / 换一套模型」不会牵动取数逻辑。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-spi</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -36,7 +36,7 @@
       adapter 仅在测试中作为「一个合法的 IntentResolverPort 实现」出现。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-adapter</artifactId>
       <version>${project.version}</version>
       <scope>test</scope>
@@ -128,7 +128,7 @@
         <artifactId>spring-boot-maven-plugin</artifactId>
         <version>${spring-boot.version}</version>
         <configuration>
-          <mainClass>com.company.bj.agent.platform.bi.app.BiApplication</mainClass>
+          <mainClass>io.github.itaudio.agentplatform.bi.app.BiApplication</mainClass>
           <!--
             **可执行包挂 exec classifier**（与 agent-platform-server 同款）。
 

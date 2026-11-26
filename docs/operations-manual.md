@@ -55,7 +55,7 @@ cd agent-platform
 mvn clean install -DskipTests
 ```
 
-**做完了应该看到**：`BUILD SUCCESS`，且本地仓库里出现 `com/company/bj/agent/agent-platform-starter/0.1.0-SNAPSHOT/`。
+**做完了应该看到**：`BUILD SUCCESS`，且本地仓库里出现 `io/github/itaudio/agentplatform/agent-platform-starter/0.1.0-SNAPSHOT/`。
 
 ---
 
@@ -166,7 +166,7 @@ docker compose down -v          # ⚠️ 删卷，数据回到初始状态
 
 ```xml
 <dependency>
-    <groupId>com.company.bj.agent</groupId>
+    <groupId>io.github.itaudio.agentplatform</groupId>
     <artifactId>agent-platform-starter</artifactId>
     <version>0.1.0-SNAPSHOT</version>
 </dependency>
@@ -351,12 +351,12 @@ curl -X POST http://localhost:8080/ask \
 
 ```bash
 mvn archetype:generate \
-  -DarchetypeGroupId=com.company.bj.agent \
+  -DarchetypeGroupId=io.github.itaudio.agentplatform \
   -DarchetypeArtifactId=agent-platform-archetype \
   -DarchetypeVersion=0.1.0-SNAPSHOT \
   -DagentId=order-assistant \
   -DagentDescription="订单助手" \
-  -DpackageName=com.company.bj.agent.it.order \
+  -DpackageName=io.github.itaudio.agentplatform.it.order \
   -DdefaultModel=qwen-max
 ```
 
@@ -495,14 +495,14 @@ export OPENAI_API_KEY=sk-xxx
   "organization": {
     "name": "你的组织名",
     "shortName": "org",
-    "domain": "com.company.bj",
+    "domain": "io.github.itaudio",
     "product": "agent"
   },
   "coordinates": {
-    "groupId": "com.company.bj.agent.it",
+    "groupId": "io.github.itaudio.agentplatform.it",
     "artifactIdPrefix": "order-assistant",
     "version": "0.1.0-SNAPSHOT",
-    "packageRoot": "com.company.bj.agent.it.order"
+    "packageRoot": "io.github.itaudio.agentplatform.it.order"
   },
   "nexus": {
     "enabled": true,

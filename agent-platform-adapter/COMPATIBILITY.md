@@ -437,7 +437,7 @@ agent-platform-runtime / server / starter  ← 依赖 core，不接触框架
    由 `AdapterBoundaryTest` 反射扫描守护。
 
 2. **框架句柄不出 adapter 包，且不靠类型擦除**。`HarnessAgentFacade#build()` 返回
-   **平台类型** `com.company.bj.agent.platform.spi.capability.AgentHandle`；
+   **平台类型** `io.github.itaudio.agentplatform.spi.capability.AgentHandle`；
    `AgentStateAccessor` 仅暴露 `conversationContext()` / `appendToContext()` / `summary()`
    三个方法 —— **没有任何返回 `Object` 的公开方法**。
    框架类型仅经 adapter **包级可见**的访问器触达，下游拿到句柄后

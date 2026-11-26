@@ -4,7 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <parent>
-    <groupId>com.company.bj.agent</groupId>
+    <groupId>io.github.itaudio.agentplatform</groupId>
     <artifactId>agent-platform-parent</artifactId>
     <version>0.1.0-SNAPSHOT</version>
   </parent>
@@ -29,17 +29,17 @@
       core 提供装配门面与能力注册表，spec 提供定义模型与解析器。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-core</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-spec</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-spi</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -51,7 +51,7 @@
       因此端到端验证需要 adapter —— 它是「像真实部署那样接线」的前提。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-adapter</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -60,7 +60,7 @@
       runtime 提供运行时装配入口与治理面契约实现。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-runtime</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -69,7 +69,7 @@
       server 提供真实的注册中心 REST 出口。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-server</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -82,7 +82,7 @@
       三条生产装配路径的产物 —— 只有 e2e 同时依赖它们。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-starter</artifactId>
       <version>${project.version}</version>
       <scope>test</scope>
@@ -92,12 +92,12 @@
       因此测试里要直接使用插件侧的 mojo 与配置契约。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-maven-plugin</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-config</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -106,7 +106,7 @@
       因此测试需要 archetype 的元数据与模板资源在 classpath 上。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-archetype</artifactId>
       <version>${project.version}</version>
       <scope>test</scope>

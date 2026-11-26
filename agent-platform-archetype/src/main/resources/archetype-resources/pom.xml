@@ -26,7 +26,7 @@
       智能体平台装配入口：引入它即获得「按定义装配出可运行智能体」的能力。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-starter</artifactId>
       <version>${agent-platform.version}</version>
     </dependency>
@@ -34,7 +34,7 @@
       智能体定义模型与校验器：agent.yaml 的结构由它定义。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-spec</artifactId>
       <version>${agent-platform.version}</version>
     </dependency>
@@ -43,7 +43,7 @@
       它既是构建插件，也是工具方法注解的来源（@AgentTool / @Parameter）。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-maven-plugin</artifactId>
       <version>${agent-platform.version}</version>
       <scope>provided</scope>
@@ -86,7 +86,7 @@
         执行 `mvn agent:package` 产出可发布的制品包。
       -->
       <plugin>
-        <groupId>com.company.bj.agent</groupId>
+        <groupId>io.github.itaudio.agentplatform</groupId>
         <artifactId>agent-platform-maven-plugin</artifactId>
         <version>${agent-platform.version}</version>
         <configuration>

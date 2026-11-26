@@ -25,12 +25,12 @@
 
 ```bash
 mvn archetype:generate \
-  -DarchetypeGroupId=com.company.bj.agent \
+  -DarchetypeGroupId=io.github.itaudio.agentplatform \
   -DarchetypeArtifactId=agent-platform-archetype \
   -DarchetypeVersion=0.1.0-SNAPSHOT \
   -DagentId=order-assistant \
   -DagentDescription="订单助手" \
-  -DpackageName=com.company.bj.agent.it.order \
+  -DpackageName=io.github.itaudio.agentplatform.it.order \
   -DdefaultModel=qwen-max
 ```
 
@@ -158,7 +158,7 @@ export OPENAI_BASE_URL=https://your-endpoint/v1
 
 ```xml
 <dependency>
-    <groupId>com.company.bj.agent</groupId>
+    <groupId>io.github.itaudio.agentplatform</groupId>
     <artifactId>agent-platform-starter</artifactId>
     <version>0.1.0-SNAPSHOT</version>
 </dependency>

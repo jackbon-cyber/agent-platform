@@ -1,2 +1,2 @@
-com.company.bj.agent.platform.starter.AgentPlatformAutoConfiguration
-com.company.bj.agent.platform.starter.port.PortAssemblyAutoConfiguration
+io.github.itaudio.agentplatform.starter.AgentPlatformAutoConfiguration
+io.github.itaudio.agentplatform.starter.port.PortAssemblyAutoConfiguration

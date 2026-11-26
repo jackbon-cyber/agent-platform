@@ -40,7 +40,7 @@ mvn -pl agent-platform-spi test -Dtest=SpiPurityTest
 
 ```bash
 # 查看 MessageBusPort 的契约
-cat agent-platform-spi/src/main/java/com/company/bj/agent/platform/spi/message/MessageBusPort.java
+cat agent-platform-spi/src/main/java/io/github/itaudio/agent/platform/spi/message/MessageBusPort.java
 ```
 
 **如果契约不存在**，先定义契约 —— 这一步不能跳。一个契约只定义一次，之后所有厂商实现都往里填。
@@ -58,7 +58,7 @@ cat agent-platform-spi/src/main/java/com/company/bj/agent/platform/spi/message/M
 在 `agent-platform-adapter` 下新建包，**按厂商命名**：
 
 ```
-agent-platform-adapter/src/main/java/com/company/bj/agent/platform/adapter/message/pulsar/
+agent-platform-adapter/src/main/java/io/github/itaudio/agent/platform/adapter/message/pulsar/
 ├── PulsarMessageBusAdapter.java     # 生产实现
 └── FallbackMessageBusAdapter.java   # 降级实现（若已有可复用）
 ```

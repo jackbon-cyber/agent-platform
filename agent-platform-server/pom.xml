@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
 
   <parent>
-    <groupId>com.company.bj.agent</groupId>
+    <groupId>io.github.itaudio.agentplatform</groupId>
     <artifactId>agent-platform-parent</artifactId>
     <version>0.1.0-SNAPSHOT</version>
   </parent>
@@ -23,22 +23,22 @@
       server 的公开签名与字节码都不出现 io/agentscope。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-runtime</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-core</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-spi</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-spec</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -53,7 +53,7 @@
       那会让两条部署路径的端口选型行为漂移。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-starter</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -121,7 +121,7 @@
         <artifactId>spring-boot-maven-plugin</artifactId>
         <version>${spring-boot.version}</version>
         <configuration>
-          <mainClass>com.company.bj.agent.platform.server.PlatformServerApplication</mainClass>
+          <mainClass>io.github.itaudio.agentplatform.server.PlatformServerApplication</mainClass>
           <!--
             **可执行包必须挂 classifier**（本批修复的真实构建缺陷）。
 
@@ -131,7 +131,7 @@
             <b>不在 jar 根目录</b>。于是任何以 {@code <dependency>} 依赖本模块的工程
             （例如 agent-platform-maven-plugin 的集成测试需要
             {@code PlatformServerApplication} 这个类）在编译期
-            「程序包 com.company.bj.agent.platform.server 不存在」。
+            「程序包 io.github.itaudio.agentplatform.server 不存在」。
 
             <b>为什么是构建缺陷而不是测试写错</b>：
             本模块是<b>库</b>（被别的模块依赖），同时又提供可执行包。

@@ -4,7 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <parent>
-    <groupId>com.company.bj.agent</groupId>
+    <groupId>io.github.itaudio.agentplatform</groupId>
     <artifactId>agent-platform-parent</artifactId>
     <version>0.1.0-SNAPSHOT</version>
   </parent>
@@ -62,7 +62,7 @@
       —— 不重写一套规则，避免「YAML 放行、插件拒绝」的分叉。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-spec</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -72,7 +72,7 @@
       —— 三方共用同一结构这条要求由它承载。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-config</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -83,7 +83,7 @@
       插件代码一行不改。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-spi</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -101,7 +101,7 @@
       agent:validate / package / deploy 不会加载这些类，运行期无副作用。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-adapter</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -110,7 +110,7 @@
       core 依赖 adapter，故框架类型经 core → adapter 间接获得。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-core</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -119,7 +119,7 @@
       runtime 依赖 core，框架类型经 core → adapter 间接获得。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-runtime</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -149,7 +149,7 @@
       **仅测试作用域**是刻意的：生产用的插件制品里绝不能拖进 Spring 运行时。
     -->
     <dependency>
-      <groupId>com.company.bj.agent</groupId>
+      <groupId>io.github.itaudio.agentplatform</groupId>
       <artifactId>agent-platform-server</artifactId>
       <version>${project.version}</version>
       <scope>test</scope>

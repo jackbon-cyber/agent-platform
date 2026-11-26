@@ -1,8 +1,8 @@
 package ${packageName}.tools;
 
-import com.company.bj.agent.platform.plugin.tool.AgentTool;
-import com.company.bj.agent.platform.plugin.tool.Parameter;
-import com.company.bj.agent.platform.plugin.tool.ParameterTypes;
+import io.github.itaudio.agentplatform.plugin.tool.AgentTool;
+import io.github.itaudio.agentplatform.plugin.tool.Parameter;
+import io.github.itaudio.agentplatform.plugin.tool.ParameterTypes;
 
 /**
  * 业务工具类骨架 —— 把这里的方法改成你自己的业务工具。

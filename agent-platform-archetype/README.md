@@ -77,7 +77,7 @@ public String queryOrder(
 
 ```bash
 mvn archetype:generate \
-  -DarchetypeGroupId=com.company.bj.agent \
+  -DarchetypeGroupId=io.github.itaudio.agentplatform \
   -DarchetypeArtifactId=agent-platform-archetype \
   -DarchetypeVersion=0.1.0-SNAPSHOT \
   -DgroupId=com.example.demo \

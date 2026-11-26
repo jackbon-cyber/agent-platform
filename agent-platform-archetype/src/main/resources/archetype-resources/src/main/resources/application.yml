@@ -41,4 +41,4 @@ agent:
 logging:
   level:
     root: INFO
-    com.company.bj.agent.platform: INFO
+    io.github.itaudio.agentplatform: INFO

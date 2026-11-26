@@ -1,4 +1,4 @@
-﻿# 包名重命名脚本（公开仓库用）
+# 包名重命名脚本（公开仓库用）
 #
 # 用途：把内部包名 com.company.bj.agent.platform 换成中性包名，
 #       使仓库可以公开发布而不暴露内部组织标识。
@@ -31,22 +31,36 @@ Write-Output "仓库:   $Repo"
 if ($DryRun) { Write-Output "模式:   DRY-RUN（不做任何改动）" }
 Write-Output ""
 
-# ---- 1. 移动目录（每个含源码的模块都要做） ----
+# ---- 1. 移动目录（每个含源码的模块都要做，main 与 test 都要） ----
 Write-Output "=== 步骤 1：移动源码目录 ==="
 $modules = Get-ChildItem $Repo -Directory |
     Where-Object { Test-Path (Join-Path $_.FullName "src\main\java\$oldPath") }
 foreach ($module in $modules) {
-    $source = Join-Path $module.FullName "src\main\java\$oldPath"
-    $target = Join-Path $module.FullName "src\main\java\$newPath"
-    Write-Output "  $($module.Name)"
-    Write-Output "    $source"
-    Write-Output "      -> $target"
-    if (-not $DryRun) {
-        New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
-        Move-Item $source $target -Force
+    # main 与 test 的包目录结构相同 —— 只移 main 会留下 test 在旧目录，
+    # 而 package 声明已经改了，编译必然失败。
+    foreach ($sourceSet in @("main", "test")) {
+        $source = Join-Path $module.FullName "src\$sourceSet\java\$oldPath"
+        if (-not (Test-Path $source)) { continue }
+        $target = Join-Path $module.FullName "src\$sourceSet\java\$newPath"
+        Write-Output "  $($module.Name) [$sourceSet]"
+        Write-Output "    $source"
+        Write-Output "      -> $target"
+        if (-not $DryRun) {
+            New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
+            Move-Item $source $target -Force
+        }
     }
 }
 Write-Output "  受影响模块: $($modules.Count)"
+
+# ---- 1b. 清理搬空后的旧目录 ----
+if (-not $DryRun) {
+    $leftovers = Get-ChildItem $Repo -Recurse -Directory |
+        Where-Object { $_.FullName -match "\\src\\(main|test)\\java\\com(\\[^\\]*)*$" -and -not (Get-ChildItem $_.FullName -Force) }
+    foreach ($leftover in $leftovers) {
+        Remove-Item $leftover.FullName -Force -Recurse -ErrorAction SilentlyContinue
+    }
+}
 
 # ---- 2. 改写 package / import ----
 Write-Output ""

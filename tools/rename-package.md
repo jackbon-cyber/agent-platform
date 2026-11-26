@@ -1,6 +1,6 @@
 # 发布前重命名：内部包名 → 公开包名
 
-本仓库最初以内网包名 `com.company.bj.agent.platform` 开发。公开发布前，
+本仓库最初以内网包名 `io.github.itaudio.agentplatform` 开发。公开发布前，
 需要把包名换成中性标识，避免在公开仓库里暴露内部组织结构。
 
 ## 为什么用脚本，而不是手工改
@@ -37,7 +37,7 @@ mvn clean install
 
 **坑 1：旧包名要切到 `platform` 这一层。**
 用 `com.company.bj.agent` 会让新包名变成 `...agentplatform.platform.spi` ——
-多出一层没意义的 `platform`。正确的切法是 `com.company.bj.agent.platform` → `io.github.<org>.agentplatform`。
+多出一层没意义的 `platform`。正确的切法是 `io.github.itaudio.agentplatform` → `io.github.<org>.agentplatform`。
 
 **坑 2：目录移动要在每个模块做，不只是 `spi`。**
 `spi` / `adapter` / `core` / `runtime` / `server` / `starter` / `bi` /

@@ -140,6 +140,29 @@ public final class RocketMqMessageBus implements MessageBusPort, java.io.Closeab
     /** 订阅重试间隔。 */
     private static final Duration SUBSCRIBE_RETRY_INTERVAL = Duration.ofMillis(500);
 
+    /**
+     * 发布时等待主题路由生效的窗口。
+     *
+     * <p><b>为什么发布也需要等路由</b>：
+     * RocketMQ 的主题由首次投递消息时自动创建，
+     * 但「broker 上已有主题」与「名称服务器上已有该主题的路由」<b>是两件事</b> ——
+     * 路由要经过名称服务器与 broker 之间的周期同步才会出现。
+     * 若发布方在路由出现之前就发送，
+     * broker 找不到目标队列，返回「No route info of this topic」。
+     */
+    private static final Duration PUBLISH_ROUTE_TIMEOUT = Duration.ofSeconds(15);
+
+    /** 发布时轮询路由的重试间隔。 */
+    private static final Duration PUBLISH_ROUTE_RETRY_INTERVAL = Duration.ofMillis(500);
+
+    /**
+     * RocketMQ「主题路由尚未就绪」的错误文本片段。
+     *
+     * <p>该客户端对「主题无路由」抛的是通用异常，没有专属类型，
+     * 只能按原文片段识别。
+     */
+    private static final String ROUTE_NOT_READY_MARKER = "No route info of this topic";
+
     /** 名称服务器地址。 */
     private final String nameServer;
 
@@ -363,7 +386,7 @@ public final class RocketMqMessageBus implements MessageBusPort, java.io.Closeab
         try {
             // 等发送完成（sync）而不是 fire-and-forget ——
             // 契约要求「发布不丢失」，而异步发送失败时调用方已经拿到「成功」的返回。
-            SendResult result = producer.send(message);
+            SendResult result = sendWithRouteWait(message);
             if (result.getSendStatus() != SendStatus.SEND_OK) {
                 throw new MessageBusException(
                         "消息总线 " + IMPLEMENTATION_ID + " 发布主题 " + envelope.topic()
@@ -1071,6 +1094,80 @@ public final class RocketMqMessageBus implements MessageBusPort, java.io.Closeab
             cause = cause.getCause();
         }
         return false;
+    }
+
+    /**
+     * 发送消息 —— 主题路由尚未生效时先等待路由出现。
+     *
+     * <p><b>为什么需要这一步</b>：
+     * RocketMQ 的主题由首次投递消息时自动创建，
+     * 但「broker 上已有该主题」与「名称服务器上已有该主题的路由」<b>不是同一时刻</b> ——
+     * 路由要等名称服务器与 broker 的周期同步才会出现。
+     * 此时直接发送，broker 找不到目标队列，
+     * 返回「No route info of this topic」，消息<b>直接丢失</b>（不是延迟，是丢）。
+     *
+     * <p><b>为什么表现为「首次发布必失败、后续发布正常」</b>：
+     * 主题创建后路由会一直存在，因此只有<b>每个新主题的第一条消息</b>会撞上这个窗口。
+     * 本地测试之所以通过，是因为前面的用例已经把同名主题建好了 ——
+     * 换一批随机主题名（每个用例用独立主题）就会暴露。
+     *
+     * <p><b>为什么等待而不是直接失败</b>：
+     * 「消息已发出但路由未就绪」是<b>最终一致</b>的中间态，
+     * 不是故障。等路由出现再发，调用方拿到的仍是「发布成功」的确定语义。
+     *
+     * <p><b>为什么超时后把异常原样抛出</b>：
+     * 超时意味着路由在可接受的窗口内始终没出现 ——
+     * 这时再发一次大概率还是同样的失败，
+     * 只会把「环境有问题」伪装成「成功」或延长调用方的等待。
+     * 异常原样抛出，调用方能区分「路由未就绪」与「发送本身失败」。
+     *
+     * @param message 待发送消息
+     * @return 发送结果
+     * @throws org.apache.rocketmq.client.exception.MQClientException 发送失败且非路由问题时抛出
+     * @throws org.apache.rocketmq.client.exception.MQBrokerException broker 明确拒绝消息时抛出
+     * @throws org.apache.rocketmq.remoting.exception.RemotingException 发送失败且非路由问题时抛出
+     * @throws InterruptedException 发送过程被中断时抛出
+     */
+    private SendResult sendWithRouteWait(Message message)
+            throws org.apache.rocketmq.client.exception.MQClientException,
+                    org.apache.rocketmq.client.exception.MQBrokerException,
+                    org.apache.rocketmq.remoting.exception.RemotingException,
+                    InterruptedException {
+        long deadline = System.nanoTime() + PUBLISH_ROUTE_TIMEOUT.toNanos();
+        while (true) {
+            try {
+                return producer.send(message);
+            } catch (org.apache.rocketmq.client.exception.MQBrokerException exception) {
+                // broker 明确拒绝消息 —— 不是路由未就绪，直接上抛
+                throw exception;
+            } catch (org.apache.rocketmq.client.exception.MQClientException exception) {
+                if (!isRouteNotReady(exception) || System.nanoTime() >= deadline) {
+                    throw exception;
+                }
+            }
+            sleepQuietly(PUBLISH_ROUTE_RETRY_INTERVAL);
+        }
+    }
+
+    /**
+     * 判断异常是否为「主题路由尚未就绪」。
+     *
+     * <p><b>为什么用消息文本而不是异常类型</b>：
+     * RocketMQ 对「主题无路由」抛的是通用 {@code MQClientException}，
+     * 没有专门的异常类型，只能按消息文本识别。
+     * 这里只匹配 RocketMQ 的原文片段，避免把别的失败误判成路由未就绪 ——
+     * 误判会导致真实的发送失败被无限重试掩盖。
+     *
+     * @param exception 发送异常
+     * @return 是路由未就绪返回 {@code true}
+     */
+    private static boolean isRouteNotReady(
+            org.apache.rocketmq.client.exception.MQClientException exception) {
+        String message = exception.getErrorMessage();
+        if (message == null) {
+            message = exception.getMessage();
+        }
+        return message != null && message.contains(ROUTE_NOT_READY_MARKER);
     }
 
     /**

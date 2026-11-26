@@ -186,6 +186,65 @@ class McpTransportTest {
     }
 
     @Test
+    @DisplayName("STDIO：启动命令中的引号被正确剥离（可执行文件路径含空格时不失败）")
+    void stdioStripsQuotesFromCommandParts() throws Exception {
+        // 【为什么这条守护存在】
+        // 启动命令由配置拼装而来，可执行文件路径<b>可能含空格</b>
+        // （Windows 的 C:\Program Files\...、Linux 的 /opt/my apps/...）。
+        // 配置侧按 shell 惯例用引号括住这类路径，
+        // 若客户端只按空白切分，引号会残留在参数里 ——
+        // 进程启动时把 "C:\Program" 当成可执行文件，报「No such file or directory」。
+        //
+        // 【为什么这个缺陷在本地不容易被发现】
+        // 多数 Linux 环境的 JDK 路径不含空格（如 /usr/lib/jvm/temurin-21-jdk-amd64/bin/java），
+        // 切分结果恰好正确 —— 缺陷要到路径真含空格时才暴露。
+        // 因此这里用<b>必含空格</b>的临时目录来构造场景，
+        // 让「引号处理」成为被显式守护的行为，而不是环境的巧合。
+        Path scriptDir = Files.createTempDirectory("mcp stdio spaced dir");
+        Path source = scriptDir.resolve("SpacedMcpServer.java");
+        Files.writeString(source, """
+                import java.io.*;
+                public class SpacedMcpServer {
+                    public static void main(String[] args) throws Exception {
+                        BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
+                        PrintWriter writer = new PrintWriter(new OutputStreamWriter(System.out, "UTF-8"), true);
+                        String line;
+                        while ((line = reader.readLine()) != null) {
+                            if (!line.contains("\\"id\\"")) {
+                                continue;
+                            }
+                            if (line.contains("initialize")) {
+                                writer.println("{\\"jsonrpc\\":\\"2.0\\",\\"id\\":1,\\"result\\":{\\"protocolVersion\\":\\"2025-06-18\\"}}");
+                            } else if (line.contains("tools/list")) {
+                                writer.println("{\\"jsonrpc\\":\\"2.0\\",\\"id\\":2,\\"result\\":{\\"tools\\":[{\\"name\\":\\"echo\\",\\"description\\":\\"回声\\"}]}}");
+                            } else if (line.contains("tools/call")) {
+                                writer.println("{\\"jsonrpc\\":\\"2.0\\",\\"id\\":3,\\"result\\":{\\"content\\":[{\\"type\\":\\"text\\",\\"text\\":\\"echo done\\"}],\\"isError\\":false}}");
+                            } else {
+                                writer.println("{\\"jsonrpc\\":\\"2.0\\",\\"id\\":9,\\"result\\":{}}");
+                            }
+                        }
+                    }
+                }
+                """, StandardCharsets.UTF_8);
+
+        // 双引号包裹含空格的路径 —— 与配置侧拼装命令的方式一致
+        String command = quote(javaExecutable()) + " " + quote(source.toString());
+
+        StdioMcpClient client = new StdioMcpClient("acme");
+        McpServerSpec spec = new McpServerSpec(
+                "acme", command, McpTransport.STDIO, true, "ns",
+                Map.of(), Map.of(), 5000L, 10000L);
+
+        client.connect(spec);
+
+        List<McpToolDescriptor> tools = client.listTools();
+        assertThat(tools).hasSize(1);
+        assertThat(tools.get(0).qualifiedName()).isEqualTo("ns_echo");
+
+        client.close();
+    }
+
+    @Test
     @DisplayName("STDIO：传输方式不匹配时立即拒绝（不启动子进程）")
     void stdioRejectsNonStdioTransport() {
         StdioMcpClient client = new StdioMcpClient("acme");

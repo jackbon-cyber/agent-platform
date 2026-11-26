@@ -409,15 +409,63 @@ public final class StdioMcpClient implements McpClient {
     /**
      * 把启动命令拆分为命令与参数。
      *
-     * @param commandLine 启动命令（空格分隔）
+     * <p><b>为什么必须支持引号</b>：
+     * 启动命令通常由配置拼装而成，而可执行文件路径<b>可能含空格</b>
+     * （Windows 的 {@code C:\Program Files\...}、Linux 的 {@code /opt/my apps/...}）。
+     * 配置侧按 shell 惯例用引号把这类路径括起来，
+     * 若这里只按空白切分，引号会残留在参数里 ——
+     * 进程启动时把 {@code "C:\Program"} 当成可执行文件，报「No such file or directory」。
+     * <b>这类失败只在路径含空格时出现</b>，
+     * 因此在没有空格的路径上（多数 Linux 环境）测试全绿，
+     * 缺陷要到真实用户环境才暴露。
+     *
+     * <p><b>支持的语义</b>：双引号与单引号均可包裹路径；
+     * 引号内的空白不切分；引号可与无引号片段拼接
+     * （如 {@code --flag="a b"} → {@code --flag=a b}）。
+     *
+     * @param commandLine 启动命令
      * @return 命令与参数列表
+     * @throws IllegalArgumentException 命令为空时抛出
      */
     private static List<String> parseCommand(String commandLine) {
+        if (commandLine == null || commandLine.isBlank()) {
+            throw new IllegalArgumentException("STDIO 传输的启动命令不能为空");
+        }
         List<String> parts = new ArrayList<>();
-        for (String part : commandLine.strip().split("\\s+")) {
-            if (!part.isEmpty()) {
-                parts.add(part);
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        char quoteChar = 0;
+        boolean hasToken = false;
+        for (int index = 0; index < commandLine.length(); index++) {
+            char character = commandLine.charAt(index);
+            if (inQuotes) {
+                if (character == quoteChar) {
+                    inQuotes = false;
+                } else {
+                    current.append(character);
+                }
+                continue;
             }
+            if (character == '"' || character == '\'') {
+                // 引号内的内容属于同一个 token —— 即使引号内为空，也要保留 token 本身
+                inQuotes = true;
+                quoteChar = character;
+                hasToken = true;
+                continue;
+            }
+            if (Character.isWhitespace(character)) {
+                if (hasToken) {
+                    parts.add(current.toString());
+                    current.setLength(0);
+                    hasToken = false;
+                }
+                continue;
+            }
+            current.append(character);
+            hasToken = true;
+        }
+        if (hasToken) {
+            parts.add(current.toString());
         }
         if (parts.isEmpty()) {
             throw new IllegalArgumentException("STDIO 传输的启动命令不能为空");

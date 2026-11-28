@@ -9,6 +9,7 @@ import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiring;
 import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiringOptions;
 import io.github.itaudio.agentplatform.core.capability.knowledge.RagCapability;
 import io.github.itaudio.agentplatform.core.capability.memory.LongTermMemoryCapability;
+import io.github.itaudio.agentplatform.core.capability.message.MessageBusRegistry;
 import io.github.itaudio.agentplatform.core.port.DefaultPortRegistry;
 import io.github.itaudio.agentplatform.core.registry.DefaultCapabilityRegistry;
 import io.github.itaudio.agentplatform.spi.audit.AssemblyFailure;
@@ -24,6 +25,8 @@ import io.github.itaudio.agentplatform.spi.knowledge.RetrievalHit;
 import io.github.itaudio.agentplatform.spi.knowledge.RetrievalQuery;
 import io.github.itaudio.agentplatform.spi.memory.MemoryRecord;
 import io.github.itaudio.agentplatform.spi.memory.SemanticMemoryStorePort;
+import io.github.itaudio.agentplatform.spi.message.MessageBusPort;
+import io.github.itaudio.agentplatform.spi.message.MessageEnvelope;
 import io.github.itaudio.agentplatform.spi.port.PortBindingRecord;
 import io.github.itaudio.agentplatform.spi.port.PortCapability;
 import io.github.itaudio.agentplatform.spi.port.PortImplementationSupplier;
@@ -77,11 +80,17 @@ class CapabilityPortBridgeTest {
     /** 语义记忆端口标识。 */
     private static final String MEMORY_PORT_ID = "memory.semantic";
 
+    /** 消息总线端口标识。 */
+    private static final String MESSAGE_BUS_PORT_ID = "message.bus";
+
     /** 端口实现标识 —— 假检索器。 */
     private static final String RETRIEVER_IMPLEMENTATION_ID = "knowledge.retriever.recording";
 
     /** 端口实现标识 —— 假记忆存储。 */
     private static final String MEMORY_IMPLEMENTATION_ID = "memory.semantic.recording";
+
+    /** 端口实现标识 —— 假消息总线。 */
+    private static final String MESSAGE_BUS_IMPLEMENTATION_ID = "message.bus.recording";
 
     /** 桥接后的检索结果文本 —— 用于断言「能力拿到的是端口实现的结果」。 */
     private static final String BRIDGED_RETRIEVAL_CONTENT = "来自端口实现的检索结果";
@@ -235,6 +244,56 @@ class CapabilityPortBridgeTest {
                 .isEmpty();
         assertThat(assembly.portBindings())
                 .as("未声明端口时不得凭空产生绑定记录")
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("桥接 部署配置选中的消息总线被登记为部署级默认总线")
+    void portSelectedMessageBusBecomesTheDeploymentDefault() {
+        RecordingMessageBus bus = new RecordingMessageBus();
+        DefaultPortRegistry portRegistry =
+                portRegistryWith(bus, MESSAGE_BUS_PORT_ID, MESSAGE_BUS_IMPLEMENTATION_ID);
+
+        CapabilitySideTargets targets = new CapabilitySideTargets();
+        DefaultCapabilityRegistry registry = registry(portRegistry, targets, Map.of(
+                MESSAGE_BUS_PORT_ID, MESSAGE_BUS_IMPLEMENTATION_ID));
+        DefaultCapabilityWiring.registerInto(registry, wiringOptions(), targets);
+
+        CapabilityAssembly assembly = assemble(
+                registry, specWith(Map.of("rag.generic", Map.of("provider", "default"))));
+
+        MessageBusRegistry messageBuses = targets.find(MessageBusRegistry.class)
+                .orElseThrow(() -> new IllegalStateException("消息总线注册表未登记"));
+        assertThat(messageBuses.deploymentDefault())
+                .as("部署配置选中的消息总线必须被登记为部署级默认总线 —— "
+                        + "否则「换消息队列只改 adapter」只兑现到契约层")
+                .containsSame(bus);
+        assertThat(messageBuses.deploymentDefaultDegraded())
+                .as("非降级实现不得被标记为降级 —— 谎报会让降级事实失真")
+                .isFalse();
+        assertThat(assembly.portBindings())
+                .as("消息总线的绑定结果必须记进装配结果")
+                .anySatisfy(binding -> {
+                    assertThat(binding.portId()).isEqualTo(MESSAGE_BUS_PORT_ID);
+                    assertThat(binding.implementationId()).isEqualTo(MESSAGE_BUS_IMPLEMENTATION_ID);
+                });
+    }
+
+    @Test
+    @DisplayName("桥接 消息总线未接入端口绑定时不产生部署级默认总线")
+    void messageBusStaysAbsentWithoutPortBinding() {
+        CapabilitySideTargets targets = new CapabilitySideTargets();
+        DefaultCapabilityRegistry registry =
+                registry(new DefaultPortRegistry(), targets, Map.of());
+        DefaultCapabilityWiring.registerInto(registry, wiringOptions(), targets);
+
+        assemble(registry, specWith(Map.of("rag.generic", Map.of("provider", "default"))));
+
+        MessageBusRegistry messageBuses = targets.find(MessageBusRegistry.class)
+                .orElseThrow(() -> new IllegalStateException("消息总线注册表未登记"));
+        assertThat(messageBuses.deploymentDefault())
+                .as("未接入端口绑定时不得凭空产生部署级默认总线 —— "
+                        + "那会让「没配消息队列」变成「静默用某条总线」")
                 .isEmpty();
     }
 
@@ -477,10 +536,52 @@ class CapabilityPortBridgeTest {
     }
 
     /**
+     * 记录发布内容的假消息总线 —— 断言「部署级默认总线真的是它」。
+     */
+    private static final class RecordingMessageBus implements MessageBusPort {
+
+        /** 已发布的消息。 */
+        private final List<MessageEnvelope> published = new ArrayList<>();
+
+        @Override
+        public void publish(MessageEnvelope envelope) {
+            published.add(envelope);
+        }
+
+        @Override
+        public void publishTransactional(MessageEnvelope envelope, Runnable localCommit) {
+            published.add(envelope);
+            // 本测试不验证事务语义 —— 但回调必须被调用，
+            // 否则实现就违反了契约里「降级也必须执行本地提交」的约定。
+            if (localCommit != null) {
+                localCommit.run();
+            }
+        }
+
+        @Override
+        public List<MessageEnvelope> poll(String topic, int max, java.time.Duration timeout) {
+            return List.of();
+        }
+
+        @Override
+        public PortCapability capability() {
+            return PortCapability.of();
+        }
+
+        /**
+         * 返回已发布的消息。
+         *
+         * @return 消息清单
+         */
+        List<MessageEnvelope> published() {
+            return List.copyOf(published);
+        }
+    }
+
+    /**
      * 记录快照的存储 —— 供断言读取最后一次快照。
      */
     private static final class RecordingSnapshotStore implements AssemblySnapshotStore {
-
         /** 最后一次写入的快照。 */
         private AssemblySnapshot lastSnapshot;
 

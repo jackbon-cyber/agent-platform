@@ -73,10 +73,19 @@ services:
   # 消息队列 —— RabbitMQ 3 Management
   #
   # 【为什么演示用 RabbitMQ 而不是 RocketMQ】
-  # 平台的第 3 层是端口化的（MessageBusPort），
+  # 平台的第 3 层是端口化的（`message.bus`），
   # RocketMQ 与 Kafka 都有对应的 adapter 实现。
   # 演示选 RabbitMQ 只因为它镜像小、启动快、无需额外中间件。
-  # 生产选型见 docs/adr/ADR-0003-message-bus-port.md。
+  # 生产选型见 docs/adr/ADR-0004-config-driven-implementation-selection.md。
+  #
+  # 【注意：演示当前未接入消息总线】
+  # 平台已有 `message.bus` 的四个实现（Kafka / RocketMQ / 文件 / 内存），
+  # 且部署配置 `agent-platform.ports.message-bus.implementation` 可直接选中；
+  # 但本次演示**没有**把 RabbitMQ 接进平台 —— RabbitMQ 没有对应的 adapter 实现。
+  # 因此这里的 RabbitMQ 容器只是**为演示环境预置**，平台本次不通过它收发消息，
+  # 消息总线走默认候选（无配置时解析到内存降级实现）。
+  # 接入 RabbitMQ 需要新增一个 `adapter` 实现（契约 + 实现 + 契约测试），
+  # 不是改一行配置 —— 这正是端口化想要的形状。
   # -------------------------------------------------------------------
   rabbitmq:
     image: rabbitmq:3-management-alpine
@@ -134,11 +143,12 @@ services:
       SPRING_DATASOURCE_PASSWORD: postgres_pwd
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
-      BI_MESSAGE_BUS_TYPE: rabbitmq
-      BI_MESSAGE_BUS_HOST: rabbitmq
-      BI_MESSAGE_BUS_PORT: 5672
-      BI_MESSAGE_BUS_USERNAME: platform
-      BI_MESSAGE_BUS_PASSWORD: platform_pwd
+      # 消息总线 —— 本演示未接入 RabbitMQ（无对应 adapter 实现），
+      # 因此不设置 `agent-platform.ports.message-bus.implementation`，
+      # 让端口解析走默认候选并落到内存降级实现。
+      # 要接 Kafka / RocketMQ，取消下行注释并给出必填参数即可：
+      #   AGENT_PLATFORM_MESSAGE_BUS: message.bus.kafka
+      #   SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       # 演示环境允许明文口令 —— 生产必须走密钥管理
       BI_ALLOW_PLAINTEXT_SECRETS: "true"
     ports:

@@ -1,6 +1,6 @@
 # 第 17 层　AI 弹性伸缩体系
 
-> 端口：`MetricsSourcePort`　实现：本地指标 / Prometheus（降级）
+> 端口：`metrics.source`（`MetricsSourcePort`）　实现：本地指标 / Prometheus（降级）
 
 ## 这一层解决什么问题
 

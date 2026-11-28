@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
@@ -62,12 +63,6 @@ public final class MessageBusContract {
     /** 契约断言使用的等待时长 —— 短到测试不拖沓，长到足以让实现完成一次落盘。 */
     public static final Duration POLL_TIMEOUT = Duration.ofSeconds(2);
 
-    /** 契约断言使用的主题标识。 */
-    public static final String TOPIC = "contract.topic";
-
-    /** 契约断言使用的另一主题标识 —— 用于验证主题隔离。 */
-    public static final String OTHER_TOPIC = "contract.other-topic";
-
     /** 契约断言使用的标签。 */
     private static final String TAG = "contract-tag";
 
@@ -79,6 +74,21 @@ public final class MessageBusContract {
 
     /** 契约断言使用的租户标识。 */
     private static final String TENANT_ID = "contract-tenant";
+
+    /**
+     * 生成一个此前未被使用过的主题标识。
+     *
+     * <p><b>为什么需要</b>：
+     * 某些断言的前提是「该主题上没有任何消息」。
+     * 用固定主题时，前一条断言发出去的消息还在队列里 ——
+     * 前提不成立，断言就会读到残留数据。
+     *
+     * @param prefix 主题前缀，用于让主题名可读
+     * @return 唯一的主题标识
+     */
+    private static String uniqueTopic(String prefix) {
+        return "contract." + prefix + "." + UUID.randomUUID();
+    }
 
     /**
      * 私有构造 —— 本类是断言套件，不是可实例化的组件。
@@ -188,11 +198,14 @@ public final class MessageBusContract {
      */
     public static void publishedMessageCanBePolledBack(Supplier<MessageBusPort> busFactory) {
         MessageBusPort bus = busFactory.get();
-        MessageEnvelope published = envelope(TOPIC, "payload-content");
+        // 用独立主题 —— 这条断言要求「恰好取到 1 条」，
+        // 若共用主题，前一条断言的残留消息会让数量对不上。
+        String topic = uniqueTopic("published");
+        MessageEnvelope published = envelope(topic, "payload-content");
 
         bus.publish(published);
 
-        List<MessageEnvelope> received = bus.poll(TOPIC, 10, POLL_TIMEOUT);
+        List<MessageEnvelope> received = bus.poll(topic, 10, POLL_TIMEOUT);
 
         assertThat(received)
                 .as("发布的消息必须能被订阅取回")
@@ -211,13 +224,24 @@ public final class MessageBusContract {
     /**
      * 订阅超时返回空列表而非阻塞。
      *
+     * <p><b>为什么每条断言都用独立主题</b>：
+     * 多数断言的前提是「该主题上没有待消费消息」。
+     * 若共用主题，上一条断言刚往同一主题发过消息，
+     * 消息仍在队列里 —— 断言就会读到<b>残留消息</b>而非空列表，
+     * 失败原因与被测行为（超时是否返回空列表）<b>毫无关系</b>。
+     *
+     * <p>这类失败极具迷惑性：实现是对的，断言是错的。
+     * 更隐蔽的是，它只在「发布真的成功」时出现 ——
+     * 若发布静默失败（消息从未入队），残留就不存在，断言反而通过。
+     * 因此这里用<b>每次调用都不同</b>的主题，让「无消息」成为确定的前提。
+     *
      * @param busFactory 实现工厂
      */
     public static void pollReturnsEmptyListOnTimeoutInsteadOfBlocking(
             Supplier<MessageBusPort> busFactory) {
         MessageBusPort bus = busFactory.get();
 
-        List<MessageEnvelope> received = bus.poll(TOPIC, 10, Duration.ofMillis(200));
+        List<MessageEnvelope> received = bus.poll(uniqueTopic("empty"), 10, Duration.ofMillis(200));
 
         assertThat(received)
                 .as("超时必须返回空列表 —— 阻塞会让调用方线程被拖住")
@@ -232,11 +256,12 @@ public final class MessageBusContract {
     public static void pollNeverReturnsMoreThanTheRequestedMaximum(
             Supplier<MessageBusPort> busFactory) {
         MessageBusPort bus = busFactory.get();
-        bus.publish(envelope(TOPIC, "one"));
-        bus.publish(envelope(TOPIC, "two"));
-        bus.publish(envelope(TOPIC, "three"));
+        String topic = uniqueTopic("max");
+        bus.publish(envelope(topic, "one"));
+        bus.publish(envelope(topic, "two"));
+        bus.publish(envelope(topic, "three"));
 
-        List<MessageEnvelope> received = bus.poll(TOPIC, 2, POLL_TIMEOUT);
+        List<MessageEnvelope> received = bus.poll(topic, 2, POLL_TIMEOUT);
 
         assertThat(received)
                 .as("返回条数不得超过上限")
@@ -250,9 +275,13 @@ public final class MessageBusContract {
      */
     public static void topicsAreIsolatedFromEachOther(Supplier<MessageBusPort> busFactory) {
         MessageBusPort bus = busFactory.get();
-        bus.publish(envelope(TOPIC, "only-in-first-topic"));
+        // 两个主题都用独立标识 —— 断言的前提是「另一个主题上没有任何消息」，
+        // 固定主题名会让上一条断言的残留消息混进来。
+        String topic = uniqueTopic("isolated");
+        String otherTopic = uniqueTopic("isolated-other");
+        bus.publish(envelope(topic, "only-in-first-topic"));
 
-        List<MessageEnvelope> received = bus.poll(OTHER_TOPIC, 10, POLL_TIMEOUT);
+        List<MessageEnvelope> received = bus.poll(otherTopic, 10, POLL_TIMEOUT);
 
         assertThat(received)
                 .as("另一个主题不得取到本主题的消息")
@@ -296,7 +325,8 @@ public final class MessageBusContract {
         List<String> commitTrail = new ArrayList<>();
 
         assertThatCode(() -> bus.publishTransactional(
-                        envelope(TOPIC, "transactional-payload"), () -> commitTrail.add("committed")))
+                        envelope(uniqueTopic("transactional-payload"), "transactional-payload"),
+                        () -> commitTrail.add("committed")))
                 .as("不支持事务的实现不得抛异常 —— 降级路径必须让服务继续可用")
                 .doesNotThrowAnyException();
 
@@ -313,10 +343,11 @@ public final class MessageBusContract {
     public static void transactionalPublishStillDeliversTheMessage(
             Supplier<MessageBusPort> busFactory) {
         MessageBusPort bus = busFactory.get();
+        String topic = uniqueTopic("transactional");
 
-        bus.publishTransactional(envelope(TOPIC, "delivered"), () -> { });
+        bus.publishTransactional(envelope(topic, "delivered"), () -> { });
 
-        List<MessageEnvelope> received = bus.poll(TOPIC, 10, POLL_TIMEOUT);
+        List<MessageEnvelope> received = bus.poll(topic, 10, POLL_TIMEOUT);
 
         assertThat(received)
                 .as("事务性发布降级后消息仍必须送达 —— 否则本地提交语义无意义")
@@ -389,10 +420,11 @@ public final class MessageBusContract {
      */
     public static void polledMessagesAreNotReturnedAgain(Supplier<MessageBusPort> busFactory) {
         MessageBusPort bus = busFactory.get();
-        bus.publish(envelope(TOPIC, "consume-once"));
+        String topic = uniqueTopic("consume-once");
+        bus.publish(envelope(topic, "consume-once"));
 
-        List<MessageEnvelope> first = bus.poll(TOPIC, 10, POLL_TIMEOUT);
-        List<MessageEnvelope> second = bus.poll(TOPIC, 10, POLL_TIMEOUT);
+        List<MessageEnvelope> first = bus.poll(topic, 10, POLL_TIMEOUT);
+        List<MessageEnvelope> second = bus.poll(topic, 10, POLL_TIMEOUT);
 
         assertThat(first)
                 .as("首次订阅必须取到消息")

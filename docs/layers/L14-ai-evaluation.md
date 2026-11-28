@@ -1,6 +1,6 @@
 # 第 14 层　AI 评估体系
 
-> 端口：`EvalDatasetPort` / `EvalJudgePort`　实现：本地文件 / HTTP 评测服务（降级）
+> 端口：`eval.dataset`（`EvalDatasetPort`）/ `eval.judge`（`EvalJudgePort`）　实现：本地文件 / HTTP 评测服务（降级）
 
 ## 这一层解决什么问题
 

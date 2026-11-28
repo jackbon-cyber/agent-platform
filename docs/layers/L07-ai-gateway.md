@@ -1,6 +1,8 @@
 # 第 7 层　AI 网关层
 
-> 端口：`ModelProviderPort`　实现：OpenAI 兼容 / DashScope / 本地 vLLM / 降级
+> 端口：`model.provider`（`ModelProviderPort`）　实现：OpenAI 兼容 / DashScope / 本地 vLLM / 降级
+> 本层是 `model.provider` 的**消费方与路由方**（模型路由、降级链、限流、成本核算）；
+> 第 8 层模型层是它的**实现方**。详见 [docs/layers/README.md 的端口归属说明](README.md#端口归属说明)。
 
 ## 这一层解决什么问题
 

@@ -1,6 +1,6 @@
 # 第 4 层　主 Agent 业务逻辑层
 
-> 端口：`IntentResolverPort`　实现：规则表（生产）/ 纯兜底（降级）
+> 端口：`intent.resolver`（`IntentResolverPort`）　实现：规则表（生产）/ 纯兜底（降级）
 
 ## 这一层解决什么问题
 

@@ -14,8 +14,10 @@ import io.github.itaudio.agentplatform.adapter.intent.fallback.FallbackIntentRes
 import io.github.itaudio.agentplatform.adapter.intent.rule.RuleTableIntentResolver;
 import io.github.itaudio.agentplatform.adapter.knowledge.chroma.ChromaRetrieverAdapter;
 import io.github.itaudio.agentplatform.adapter.knowledge.http.HttpRetrievalAdapter;
+import io.github.itaudio.agentplatform.adapter.knowledge.local.InMemoryIndexerAdapter;
 import io.github.itaudio.agentplatform.adapter.knowledge.local.InMemoryRetrieverAdapter;
 import io.github.itaudio.agentplatform.adapter.knowledge.local.LocalLexicalRetrieverAdapter;
+import io.github.itaudio.agentplatform.adapter.knowledge.pgvector.PgVectorIndexerAdapter;
 import io.github.itaudio.agentplatform.adapter.knowledge.pgvector.PgVectorRetrieverAdapter;
 import io.github.itaudio.agentplatform.adapter.memory.mem0.Mem0SemanticMemoryAdapter;
 import io.github.itaudio.agentplatform.adapter.memory.memory.InMemorySemanticMemoryAdapter;
@@ -101,6 +103,9 @@ public final class ContractVerificationCatalog {
                     HttpRetrievalAdapter.IMPLEMENTATION_ID,
                     ChromaRetrieverAdapter.IMPLEMENTATION_ID,
                     PgVectorRetrieverAdapter.IMPLEMENTATION_ID)),
+            java.util.Map.entry("knowledge.indexer", List.of(
+                    InMemoryIndexerAdapter.IMPLEMENTATION_ID,
+                    PgVectorIndexerAdapter.IMPLEMENTATION_ID)),
             java.util.Map.entry("memory.semantic", List.of(
                     InMemorySemanticMemoryAdapter.IMPLEMENTATION_ID,
                     Mem0SemanticMemoryAdapter.IMPLEMENTATION_ID,

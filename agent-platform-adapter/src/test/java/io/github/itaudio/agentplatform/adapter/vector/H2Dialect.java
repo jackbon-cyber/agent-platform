@@ -103,4 +103,40 @@ public final class H2Dialect implements VectorSqlDialect {
     public String vectorPresenceParameterCast(String boundExpression) {
         return "";
     }
+
+    @Override
+    public String upsertStatement(
+            String tableName,
+            String insertColumns,
+            String placeholders,
+            String conflictColumns,
+            String updateColumns) {
+        // H2 没有 {@code ON CONFLICT} —— 它用 {@code MERGE INTO ... KEY (...)} 表达同一语义。
+        //
+        // <p><b>为什么 H2 也能跑这套 upsert 语义</b>：
+        // 「重复写入即更新」是<b>数据正确性</b>要求，不是 pgvector 专属特性 ——
+        // 因此它应当能在另一个真实 SQL 引擎上被验证，
+        // 而不是只能等 pgvector 环境可用时才第一次被执行。
+        //
+        // <p><b>为什么用 {@code MERGE} 而不是 {@code ON CONFLICT}</b>：
+        // H2 的 {@code MERGE INTO ... KEY (cols)} 在键已存在时执行更新、
+        // 不存在时插入 ——
+        // 与 {@code ON CONFLICT ... DO UPDATE} 的语义完全一致，
+        // 而 {@code ON CONFLICT} 在 H2 上是语法错误。
+        //
+        // <p><b>H2 的 MERGE 语法</b>：
+        // {@code MERGE INTO 表名 (列...) KEY (列...) VALUES (...)}
+        // —— 键命中时<b>更新为新值</b>、未命中时插入，
+        // 与 {@code ON CONFLICT ... DO UPDATE} 的语义完全一致。
+        //
+        // <p><b>为什么必须列出列名</b>：
+        // 不带列清单时 H2 要求 {@code VALUES} 的值个数与<b>表的全列数</b>一致，
+        // 而表里还有 {@code created_at} 这一列由默认值填充 ——
+        // 于是报「Column count does not match」。
+        // 显式列出待写列既避开这个限制，也让「哪些列参与 upsert」成为可读的事实。
+        return "MERGE INTO " + tableName
+                + " (" + insertColumns + ")"
+                + " KEY (" + conflictColumns + ")"
+                + " VALUES (" + placeholders + ")";
+    }
 }

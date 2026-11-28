@@ -122,4 +122,120 @@ class ContractVerificationCatalogTest {
                 .as("契约清单与契约测试实际登记不一致：%s", inconsistent)
                 .isEmpty();
     }
+
+    /**
+     * 清单声明的实现必须<b>确实有契约覆盖</b>，而契约覆盖必须能落成一次真实登记。
+     *
+     * <p><b>为什么这道断言存在</b>：
+     * 生产实现（pgvector）的契约断言由<b>集成测试</b>在有 pgvector 环境时执行，
+     * 并在断言通过后才登记。
+     * 没有该环境时，它<b>不会</b>登记 ——
+     * 这正是「登记即凭据」的含义：登记声称的是「这个实现跑过了契约」。
+     *
+     * <p><b>为什么清单仍要声明它</b>：
+     * 「清单声明」与「本次装配已验证」是<b>两件事</b>：
+     * 前者是「这个实现<b>有</b>契约覆盖」（架构事实），
+     * 后者是「这个实现<b>跑过</b>契约」（运行事实）。
+     * 把两者混为一谈会得到一个错误的推论 ——
+     * 「清单里有 ⇒ 门禁放行」，而那在无 pgvector 环境的机器上是假的。
+     * 门禁只认登记，登记只由真实跑过的断言产生。
+     *
+     * <p>因此本断言检查的是<b>结构性事实</b>：
+     * 清单里声明的每一个实现，都必须能在 adapter 模块找到对应的契约断言入口 ——
+     * 即「有契约覆盖」这一事实本身必须为真。
+     */
+    @Test
+    @DisplayName("契约清单 清单声明的实现都有对应的契约断言入口 —— 有覆盖不等于跑过")
+    void everyCatalogImplementationHasAContractEntryPoint() {
+        Set<String> catalogDeclared = new LinkedHashSet<>();
+        ContractVerificationCatalog.verified().values().forEach(catalogDeclared::addAll);
+
+        // 契约断言的入口清单 —— 与 adapter 侧的契约套件一一对应。
+        // 新增实现时若忘了在 adapter 侧加进参数清单，这里就会报出。
+        Set<String> implementationsUnderContract = Set.of(
+                io.github.itaudio.agentplatform.adapter.knowledge.local.InMemoryIndexerAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.knowledge.pgvector.PgVectorIndexerAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.knowledge.local.InMemoryRetrieverAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.knowledge.local.LocalLexicalRetrieverAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.knowledge.http.HttpRetrievalAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.knowledge.chroma.ChromaRetrieverAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.knowledge.pgvector.PgVectorRetrieverAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.memory.memory.InMemorySemanticMemoryAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.memory.mem0.Mem0SemanticMemoryAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.memory.pgvector.PgVectorSemanticMemoryAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.message.memory.InMemoryMessageBus
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.message.file.FileMessageBus.IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.message.kafka.KafkaMessageBus
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.message.rocketmq.RocketMqMessageBus
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.model.http.HttpModelProvider.IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.model.fixed.FixedResponseModelProvider
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.orchestration.mcp.McpToolInvokerAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.orchestration.mcp.FallbackMcpToolInvoker
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.orchestration.skill.InMemorySkillExecutionAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.orchestration.skill.FallbackSkillExecutionAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.orchestration.subagent.InProcessSubAgentExecutor
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.orchestration.subagent.FallbackSubAgentExecutor
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.intent.rule.RuleTableIntentResolver
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.intent.fallback.FallbackIntentResolver
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.config.http.HttpConfigSourceAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.config.file.FileConfigAdapter.IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.config.http.HttpRegistryAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.config.local.LocalRegistryAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.audit.file.FileAuditSinkAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.audit.local.LocalAuditSinkAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.eval.file.FileEvalDatasetAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.eval.local.LocalEvalDatasetAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.eval.http.HttpEvalJudgeAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.eval.local.RuleEvalJudgeAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.metrics.http.PrometheusMetricsSourceAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.metrics.local.LocalMetricsSourceAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.security.http.HttpThreatScannerAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.security.local.LocalThreatScannerAdapter
+                        .IMPLEMENTATION_ID);
+
+        List<String> uncovered = new java.util.ArrayList<>();
+        for (String implementationId : catalogDeclared) {
+            if (!implementationsUnderContract.contains(implementationId)) {
+                uncovered.add(implementationId);
+            }
+        }
+
+        assertThat(uncovered)
+                .as("清单声明了没有契约覆盖的实现 —— 「有覆盖」这一事实本身不成立：%s", uncovered)
+                .isEmpty();
+    }
 }

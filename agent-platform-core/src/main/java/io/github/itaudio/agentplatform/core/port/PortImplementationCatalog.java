@@ -15,8 +15,10 @@ import io.github.itaudio.agentplatform.adapter.intent.rule.RuleTableIntentResolv
 import io.github.itaudio.agentplatform.adapter.knowledge.chroma.ChromaHttpClient;
 import io.github.itaudio.agentplatform.adapter.knowledge.chroma.ChromaRetrieverAdapter;
 import io.github.itaudio.agentplatform.adapter.knowledge.http.HttpRetrievalAdapter;
+import io.github.itaudio.agentplatform.adapter.knowledge.local.InMemoryIndexerAdapter;
 import io.github.itaudio.agentplatform.adapter.knowledge.local.InMemoryRetrieverAdapter;
 import io.github.itaudio.agentplatform.adapter.knowledge.local.LocalLexicalRetrieverAdapter;
+import io.github.itaudio.agentplatform.adapter.knowledge.pgvector.PgVectorIndexerAdapter;
 import io.github.itaudio.agentplatform.adapter.knowledge.pgvector.PgVectorRetrieverAdapter;
 import io.github.itaudio.agentplatform.adapter.knowledge.http.JacksonRetrievalJsonCodec;
 import io.github.itaudio.agentplatform.adapter.knowledge.http.RetrievalServiceClient;
@@ -126,11 +128,29 @@ public final class PortImplementationCatalog {
     /** 实现参数键 —— 数据库口令。 */
     public static final String PARAM_JDBC_PASSWORD = "jdbc-password";
 
-    /** 默认向量维度 —— 未配置时使用。 */
-    public static final int DEFAULT_VECTOR_DIMENSION = 768;
+    /**
+     * 默认向量维度 —— 未配置时使用。
+     *
+     * <p><b>为什么是 1536 而不是更小的值</b>：
+     * 迁移脚本 {@code V1__agent_platform_memory.sql} 与
+     * {@code V2__agent_platform_knowledge.sql} 都把 {@code embedding} 列声明为
+     * {@code vector(1536)}，而 pgvector 实现会在构造期<b>拒绝</b>维度不一致的实例。
+     * 若这里的默认值与迁移脚本不一致，
+     * 「未显式配置维度」的部署会在实例供给阶段失败 ——
+     * 而端口解析器把供给失败记为降级事实并<b>静默切到降级实现</b>，
+     * 于是「配置选了 pgvector」与「实际跑的是内存态检索」会同时成立，
+     * 且没有任何报错指向「维度对不上」。
+     * 因此默认值必须与迁移脚本<b>逐字一致</b>。
+     */
+    public static final int DEFAULT_VECTOR_DIMENSION = 1536;
 
-    /** 默认嵌入向量维度 —— 未配置时使用。 */
-    public static final int DEFAULT_EMBEDDING_DIMENSION = 768;
+    /**
+     * 默认嵌入向量维度 —— 未配置时使用。
+     *
+     * <p><b>同样必须与迁移脚本一致</b> —— 理由同
+     * {@link #DEFAULT_VECTOR_DIMENSION}。
+     */
+    public static final int DEFAULT_EMBEDDING_DIMENSION = 1536;
 
     private PortImplementationCatalog() {
     }
@@ -164,6 +184,10 @@ public final class PortImplementationCatalog {
                 LocalLexicalRetrieverAdapter.PORT_ID, 900));
         descriptors.add(degraded(InMemoryRetrieverAdapter.IMPLEMENTATION_ID,
                 InMemoryRetrieverAdapter.PORT_ID, 910));
+        descriptors.add(normal(PgVectorIndexerAdapter.IMPLEMENTATION_ID,
+                PgVectorIndexerAdapter.PORT_ID, 10));
+        descriptors.add(degraded(InMemoryIndexerAdapter.IMPLEMENTATION_ID,
+                InMemoryIndexerAdapter.PORT_ID, 900));
         descriptors.add(normal(PgVectorSemanticMemoryAdapter.IMPLEMENTATION_ID,
                 PgVectorSemanticMemoryAdapter.PORT_ID, 10));
         descriptors.add(normal(Mem0SemanticMemoryAdapter.IMPLEMENTATION_ID,
@@ -256,6 +280,11 @@ public final class PortImplementationCatalog {
         factories.put(InMemoryRetrieverAdapter.IMPLEMENTATION_ID,
                 parameters -> new InMemoryRetrieverAdapter(
                         intParameter(parameters, PARAM_VECTOR_DIMENSION, DEFAULT_VECTOR_DIMENSION)));
+        factories.put(PgVectorIndexerAdapter.IMPLEMENTATION_ID,
+                parameters -> new PgVectorIndexerAdapter(
+                        indexerConnectionProvider(parameters), embeddingStrategyOf(parameters)));
+        factories.put(InMemoryIndexerAdapter.IMPLEMENTATION_ID,
+                parameters -> new InMemoryIndexerAdapter());
         factories.put(PgVectorSemanticMemoryAdapter.IMPLEMENTATION_ID,
                 parameters -> new PgVectorSemanticMemoryAdapter(
                         scopeResolver,
@@ -335,6 +364,7 @@ public final class PortImplementationCatalog {
         required.put(RocketMqMessageBus.IMPLEMENTATION_ID, List.of(PARAM_NAME_SERVER));
         required.put(FileMessageBus.IMPLEMENTATION_ID, List.of(PARAM_DIRECTORY));
         required.put(PgVectorRetrieverAdapter.IMPLEMENTATION_ID, List.of(PARAM_JDBC_URL));
+        required.put(PgVectorIndexerAdapter.IMPLEMENTATION_ID, List.of(PARAM_JDBC_URL));
         required.put(ChromaRetrieverAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
         required.put(HttpRetrievalAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
         required.put(PgVectorSemanticMemoryAdapter.IMPLEMENTATION_ID, List.of(PARAM_JDBC_URL));
@@ -513,6 +543,29 @@ public final class PortImplementationCatalog {
      * @throws IllegalStateException 连接串缺失时抛出
      */
     private static PgVectorRetrieverAdapter.ConnectionProvider retrieverConnectionProvider(
+            Map<String, String> parameters) {
+        String url = required(parameters, PARAM_JDBC_URL);
+        String username = parameters.getOrDefault(PARAM_JDBC_USERNAME, "");
+        String password = parameters.getOrDefault(PARAM_JDBC_PASSWORD, "");
+        return () -> java.sql.DriverManager.getConnection(url, username, password);
+    }
+
+    /**
+     * 构造 pgvector 索引用的连接提供者。
+     *
+     * <p><b>为什么与检索侧分开而不复用</b>：
+     * 两者的连接供给接口是<b>两个互不相关的类型</b>
+     * （{@code PgVectorRetrieverAdapter.ConnectionProvider} 与
+     * {@code PgVectorIndexerAdapter.ConnectionProvider}），
+     * 它们各自定义在各自的实现类里 ——
+     * 强行统一成一个共享接口，会让「索引与检索是两个端口」
+     * 这件事在类型上不再可见。
+     *
+     * @param parameters 参数映射
+     * @return 连接提供者
+     * @throws IllegalStateException 连接串缺失时抛出
+     */
+    private static PgVectorIndexerAdapter.ConnectionProvider indexerConnectionProvider(
             Map<String, String> parameters) {
         String url = required(parameters, PARAM_JDBC_URL);
         String username = parameters.getOrDefault(PARAM_JDBC_USERNAME, "");

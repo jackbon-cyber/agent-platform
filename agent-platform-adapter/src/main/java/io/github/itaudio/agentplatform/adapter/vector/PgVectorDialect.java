@@ -78,4 +78,32 @@ public final class PgVectorDialect implements VectorSqlDialect {
         // 布尔谓词位置不出现绑定参数 —— 无需转换。
         return "";
     }
+
+    @Override
+    public String upsertStatement(
+            String tableName,
+            String insertColumns,
+            String placeholders,
+            String conflictColumns,
+            String updateColumns) {
+        // PostgreSQL 的 upsert 语法 —— 冲突时更新为新值。
+        StringBuilder builder = new StringBuilder("INSERT INTO ").append(tableName)
+                .append(" (").append(insertColumns).append(")")
+                .append(" VALUES (").append(placeholders).append(")")
+                .append(" ON CONFLICT (").append(conflictColumns).append(")")
+                .append(" DO UPDATE SET ");
+        boolean first = true;
+        for (String column : updateColumns.split(",")) {
+            String trimmed = column.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            if (!first) {
+                builder.append(", ");
+            }
+            builder.append(trimmed).append(" = EXCLUDED.").append(trimmed);
+            first = false;
+        }
+        return builder.toString();
+    }
 }

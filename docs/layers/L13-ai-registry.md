@@ -1,6 +1,6 @@
 # 第 13 层　AI 注册中心
 
-> 端口：`AiRegistryPort`　实现：HTTP 注册中心 / 本地注册表（降级）
+> 端口：`config.registry`（`AiRegistryPort`）　实现：HTTP 注册中心 / 本地注册表（降级）
 
 ## 这一层解决什么问题
 

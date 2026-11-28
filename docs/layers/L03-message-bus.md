@@ -1,7 +1,7 @@
 # 第 3 层　消息队列层
 
 > **适配说明**：第 3 层是**外部组件**（Broker 本体）。平台做的是「适配与接入」。
-> 端口：`MessageBusPort`　实现：RocketMQ / Kafka / RabbitMQ / 内存（降级）
+> 端口：`message.bus`（`MessageBusPort`）　实现：RocketMQ / Kafka / RabbitMQ / 内存（降级）
 
 ## 这一层解决什么问题
 

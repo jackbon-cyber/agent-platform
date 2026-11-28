@@ -1,6 +1,6 @@
 # 第 15 层　AI 安全体系
 
-> 端口：`ThreatScannerPort`　实现：本地规则 / HTTP 扫描服务（降级）
+> 端口：`security.threat`（`ThreatScannerPort`）　实现：本地规则 / HTTP 扫描服务（降级）
 
 ## 这一层解决什么问题
 

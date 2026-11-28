@@ -6,23 +6,39 @@
 
 | 层 | 名称 | 端口 | 文档 |
 |---|---|---|---|
-| 1 | 流量网关层 | `TrafficGatewayPort` | [L01-traffic-gateway.md](L01-traffic-gateway.md) |
-| 2 | Agent API 网关层 | `AgentSessionPort` | [L02-agent-api-gateway.md](L02-agent-api-gateway.md) |
-| 3 | 消息队列层 | `MessageBusPort` | [L03-message-bus.md](L03-message-bus.md) |
-| 4 | 主 Agent 业务逻辑层 | `IntentResolverPort` | [L04-main-agent-orchestration.md](L04-main-agent-orchestration.md) |
-| 5 | 子 Agent 业务逻辑层 | `SubAgentExecutorPort` | [L05-sub-agent.md](L05-sub-agent.md) |
-| 6 | Skills 层 | `SkillExecutionPort` | [L06-skills.md](L06-skills.md) |
-| 7 | AI 网关层 | `ModelProviderPort` | [L07-ai-gateway.md](L07-ai-gateway.md) |
-| 8 | 模型层 | `ModelProviderPort`（第 7 层调用） | [L08-model.md](L08-model.md) |
-| 9 | MCP 网关层 | `McpToolInvokerPort` | [L09-mcp-gateway.md](L09-mcp-gateway.md) |
-| 10 | 知识库层 | `KnowledgeRetrieverPort` / `KnowledgeIndexerPort` | [L10-knowledge-base.md](L10-knowledge-base.md) |
-| 11 | 记忆系统层 | `SemanticMemoryStorePort` / `EpisodicStorePort` | [L11-memory-system.md](L11-memory-system.md) |
-| 12 | AI 配置中心 | `AiConfigSourcePort` | [L12-ai-config-center.md](L12-ai-config-center.md) |
-| 13 | AI 注册中心 | `AiRegistryPort` | [L13-ai-registry.md](L13-ai-registry.md) |
-| 14 | AI 评估体系 | `EvalDatasetPort` / `EvalJudgePort` | [L14-ai-evaluation.md](L14-ai-evaluation.md) |
-| 15 | AI 安全体系 | `ThreatScannerPort` | [L15-ai-security.md](L15-ai-security.md) |
-| 16 | AI 治理体系 | `AuditSinkPort` | [L16-ai-governance.md](L16-ai-governance.md) |
-| 17 | AI 弹性伸缩体系 | `MetricsSourcePort` | [L17-elastic.md](L17-elastic.md) |
+| 1 | 流量网关层 | —（非端口，流量入口） | [L01-traffic-gateway.md](L01-traffic-gateway.md) |
+| 2 | Agent API 网关层 | —（非端口，Agent 入口） | [L02-agent-api-gateway.md](L02-agent-api-gateway.md) |
+| 3 | 消息队列层 | `message.bus` | [L03-message-bus.md](L03-message-bus.md) |
+| 4 | 主 Agent 业务逻辑层 | `intent.resolver` | [L04-main-agent-orchestration.md](L04-main-agent-orchestration.md) |
+| 5 | 子 Agent 业务逻辑层 | `orchestration.subagent` | [L05-sub-agent.md](L05-sub-agent.md) |
+| 6 | Skills 层 | `orchestration.skill` | [L06-skills.md](L06-skills.md) |
+| 7 | AI 网关层 | `model.provider`（端口消费方：路由 / 降级链） | [L07-ai-gateway.md](L07-ai-gateway.md) |
+| 8 | 模型层 | `model.provider`（端口实现方） | [L08-model.md](L08-model.md) |
+| 9 | MCP 网关层 | `orchestration.mcp` | [L09-mcp-gateway.md](L09-mcp-gateway.md) |
+| 10 | 知识库层 | `knowledge.retriever` / `knowledge.indexer` | [L10-knowledge-base.md](L10-knowledge-base.md) |
+| 11 | 记忆系统层 | `memory.semantic` | [L11-memory-system.md](L11-memory-system.md) |
+| 12 | AI 配置中心 | `config.source` | [L12-ai-config-center.md](L12-ai-config-center.md) |
+| 13 | AI 注册中心 | `config.registry` | [L13-ai-registry.md](L13-ai-registry.md) |
+| 14 | AI 评估体系 | `eval.dataset` / `eval.judge` | [L14-ai-evaluation.md](L14-ai-evaluation.md) |
+| 15 | AI 安全体系 | `security.threat` | [L15-ai-security.md](L15-ai-security.md) |
+| 16 | AI 治理体系 | `audit.sink` | [L16-ai-governance.md](L16-ai-governance.md) |
+| 17 | AI 弹性伸缩体系 | `metrics.source` | [L17-elastic.md](L17-elastic.md) |
+
+### 端口归属说明
+
+**SPI 里一共 16 个端口契约**，本表是它们与 17 层的**唯一权威映射**。三条容易被误解的规则：
+
+1. **L01 / L02 不占端口** —— 它们是入口层（网关本体、Agent 对外 API），
+   没有可替换的实现边界。文档里曾出现过的 `TrafficGatewayPort` / `AgentSessionPort`
+   **在 `agent-platform-spi/` 中并不存在**，属于历史遗留的错误声明。
+2. **L07 / L08 共用 `model.provider`** —— 一个端口可以有多个消费方，
+   但只有一个归属实现边界；第 7 层是路由方，第 8 层是实现方。
+3. **L11 的情景记忆不是端口** —— `EpisodicStore` 是能力侧 SPI 契约（`spi.memory`），
+   没有独立 `PORT_ID`，因此不在端口清单里占位。
+
+> 端口标识是 `agent-platform-spi/` 里的**契约常量**，例如 `ModelProviderPort.PORT_ID = "model.provider"`。
+> 该映射由守护测试 `PortIdentifierConsistencyTest` 校验：SPI 每个 `PORT_ID`
+> 必须在 `PortImplementationIds` 与 `ContractVerificationCatalog` 中有登记。
 
 ## 怎么读这些文档
 

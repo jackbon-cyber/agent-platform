@@ -1,6 +1,6 @@
 # 第 6 层　Skills 层
 
-> 端口：`SkillExecutionPort`　实现：内存注册表（生产）/ 降级执行器
+> 端口：`orchestration.skill`（`SkillExecutionPort`）　实现：内存注册表（生产）/ 降级执行器
 
 ## 这一层解决什么问题
 

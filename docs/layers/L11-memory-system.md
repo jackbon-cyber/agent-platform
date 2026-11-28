@@ -1,6 +1,8 @@
 # 第 11 层　记忆系统层
 
-> 端口：`SemanticMemoryStorePort` / `EpisodicStorePort`　实现：pgvector / Mem0 / 内存（降级）
+> 端口：`memory.semantic`（`SemanticMemoryStorePort`）　实现：pgvector / Mem0 / 内存（降级）
+> 情景记忆走能力侧契约 `EpisodicStore`（`spi.memory`），**没有独立 `PORT_ID`** ——
+> 它不在部署期实现选择范围内，因此不占端口。详见 [docs/layers/README.md 的端口归属说明](README.md#端口归属说明)。
 
 ## 这一层解决什么问题
 

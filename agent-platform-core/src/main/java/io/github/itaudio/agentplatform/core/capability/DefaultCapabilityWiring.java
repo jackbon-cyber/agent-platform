@@ -10,6 +10,7 @@ import io.github.itaudio.agentplatform.core.capability.memory.LongTermMemoryCapa
 import io.github.itaudio.agentplatform.core.capability.memory.LongTermStoreRegistry;
 import io.github.itaudio.agentplatform.core.capability.memory.ShortTermMemoryCapability;
 import io.github.itaudio.agentplatform.core.capability.memory.WorkingMemoryCapability;
+import io.github.itaudio.agentplatform.core.capability.message.MessageBusRegistry;
 import io.github.itaudio.agentplatform.core.capability.multiagent.MultiAgentCapability;
 import io.github.itaudio.agentplatform.core.capability.permission.PermissionCapability;
 import io.github.itaudio.agentplatform.core.capability.port.CapabilitySideTargets;
@@ -279,6 +280,12 @@ public final class DefaultCapabilityWiring {
         // ⑦ MCP 服务端 —— 本期只做声明识别与工具参数校验，无外部依赖。
         capabilities.put(
                 McpServerCapability.CAPABILITY_ID, new McpServerCapability());
+
+        // ⑧ 部署级默认消息总线注册表 —— 端口绑定阶段要把
+        //    {@code message.bus} 端口选中的实现接进来。
+        //    消息总线是<b>部署级</b>设施，不归属某个具体能力 ——
+        //    因此这里只登记落点，不创建能力。
+        targets.register(new MessageBusRegistry());
 
         // ⑧ 链路追踪与权限管控 —— 无外部依赖。
         capabilities.put(TracingCapability.CAPABILITY_ID, new TracingCapability());

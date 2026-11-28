@@ -1,6 +1,6 @@
 # 第 9 层　MCP 网关层
 
-> 端口：`McpToolInvokerPort`　实现：MCP 协议 / 内建工具 / 降级
+> 端口：`orchestration.mcp`（`McpToolInvokerPort`）　实现：MCP 协议 / 内建工具 / 降级
 
 ## 这一层解决什么问题
 

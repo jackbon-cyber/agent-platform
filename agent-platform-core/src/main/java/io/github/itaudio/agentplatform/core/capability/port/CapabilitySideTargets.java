@@ -3,6 +3,7 @@ package io.github.itaudio.agentplatform.core.capability.port;
 import io.github.itaudio.agentplatform.core.capability.knowledge.KnowledgeProviderRegistry;
 import io.github.itaudio.agentplatform.core.capability.mcp.McpToolInvokerRegistry;
 import io.github.itaudio.agentplatform.core.capability.memory.LongTermStoreRegistry;
+import io.github.itaudio.agentplatform.core.capability.message.MessageBusRegistry;
 import io.github.itaudio.agentplatform.core.capability.sandbox.SandboxBackendRegistry;
 import io.github.itaudio.agentplatform.core.capability.skill.SkillRepositoryRegistry;
 import io.github.itaudio.agentplatform.core.capability.skill.SkillScannerRegistry;
@@ -119,6 +120,21 @@ public final class CapabilitySideTargets {
      */
     public CapabilitySideTargets register(SkillScannerRegistry registry) {
         return register(SkillScannerRegistry.class, registry);
+    }
+
+    /**
+     * 登记部署级默认消息总线注册表。
+     *
+     * <p><b>为什么消息总线也有能力侧落点</b>：
+     * 消息总线是<b>部署级</b>设施（不是某个智能体的能力），
+     * 但它仍然需要「端口选中的实现被真正用起来」这个闭环 ——
+     * 否则 {@code message.bus} 端口就永远停留在「配置写了却不生效」的状态。
+     *
+     * @param registry 消息总线注册表；不可为 {@code null}
+     * @return 本集合（便于链式登记）
+     */
+    public CapabilitySideTargets register(MessageBusRegistry registry) {
+        return register(MessageBusRegistry.class, registry);
     }
 
     /**

@@ -191,25 +191,32 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 | L01 | —（流量入口，非端口） | 流量入口与租户识别 | HTTP 入口 | 本地入口 |
 | L02 | —（Agent API，非端口） | Agent 对外 API | HTTP 适配 | 本地适配 |
 | L03 | `message.bus` | 异步消息 | Kafka / RocketMQ | 文件 / 内存 |
-| L04 | —（主编排，非端口） | 主智能体编排 | 进程内编排 | 降级编排 |
+| L04 | `intent.resolver` | 意图识别与路由决策 | 规则表 | 兜底解析器 |
 | L05 | `orchestration.subagent` | 子智能体执行 | 进程内子智能体 | 降级执行器 |
 | L06 | `orchestration.skill` | 技能执行 | 内存技能执行 | 降级执行器 |
-| L07 | —（AI 网关，非端口） | 模型路由与降级链 | 降级链编排 | — |
-| L08 | `model.provider` | 模型补全 | HTTP（OpenAI 兼容） | 固定响应 |
+| L07 | `model.provider` | 模型路由与降级链（端口消费方） | HTTP（OpenAI 兼容） | 固定响应 |
+| L08 | `model.provider` | 模型补全（端口实现方） | HTTP（OpenAI 兼容） | 固定响应 |
 | L09 | `orchestration.mcp` | MCP 工具调用 | MCP 客户端 | 降级调用器 |
-| L10 | `knowledge.retriever`<br>`knowledge.indexer` | 知识检索与索引 | pgvector / Chroma / HTTP | 本地词形匹配 |
+| L10 | `knowledge.retriever`<br>`knowledge.indexer` | 知识检索与索引 | pgvector / Chroma / HTTP | 本地词形匹配 / 内存索引 |
 | L11 | `memory.semantic` | 语义记忆 | pgvector / Mem0 | 内存语义记忆 |
 | L12 | `config.source` | 配置来源 | HTTP 配置源 | 文件配置源 |
 | L13 | `config.registry` | 注册中心 | HTTP 注册中心 | 本地注册表 |
 | L14 | `eval.dataset`<br>`eval.judge` | 评估 | 文件数据集 / HTTP 评审 | 本地数据集 / 规则评审 |
 | L15 | `security.threat` | 威胁扫描 | HTTP 扫描器 | 本地规则扫描 |
-| L16 | `audit.sink`<br>`metrics.source` | 审计与指标 | 文件审计 / Prometheus | 本地审计 / 本地指标 |
-| L17 | `intent.resolver` | 意图识别 | 规则表 | 兜底解析器 |
+| L16 | `audit.sink` | 审计留痕 | 文件审计 / 本地库 | 本地审计 |
+| L17 | `metrics.source` | 指标采集与弹性伸缩 | Prometheus | 本地指标 |
 
 > 表中的端口标识是 `agent-platform-spi/` 里的**契约常量**，
 > 例如 `ModelProviderPort.PORT_ID = "model.provider"`。
-> 标注「非端口」的层是**编排/入口层** —— 它们没有可替换的实现边界，
-> 因此不占端口。
+> 标注「非端口」的层是**入口层** —— 它们没有可替换的实现边界，因此不占端口。
+>
+> **L07 与 L08 共用 `model.provider`**：第 7 层是端口的**消费方与路由方**
+> （模型路由、降级链、限流），第 8 层是端口的**实现方**（模型服务本体）。
+> 一个端口可以有多个消费方，但只有一个归属实现边界 —— 所以它不额外占一个端口。
+>
+> **L11 的情景记忆不是端口**：`EpisodicStore` 是能力侧 SPI 契约（`spi.memory`），
+> 平台上没有独立的部署期实现选择，因此**不声明 `PORT_ID`**，
+> 也不在端口清单里占位；部署期可替换的记忆存储边界是 `memory.semantic`。
 >
 > 逐层的详细讲解（解决什么问题 / 职责边界 / 企业怎么改 + 常见坑）见 **[docs/layers/](docs/layers/)**。
 

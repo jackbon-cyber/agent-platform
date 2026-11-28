@@ -1,6 +1,6 @@
 # 第 10 层　知识库层
 
-> 端口：`KnowledgeRetrieverPort` / `KnowledgeIndexerPort`　实现：pgvector / 内存（降级）
+> 端口：`knowledge.retriever`（`KnowledgeRetrieverPort`）/ `knowledge.indexer`（`KnowledgeIndexerPort`）　实现：pgvector / Chroma / HTTP / 内存（降级）
 
 ## 这一层解决什么问题
 

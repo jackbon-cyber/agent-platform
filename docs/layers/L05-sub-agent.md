@@ -1,6 +1,6 @@
 # 第 5 层　子 Agent 业务逻辑层
 
-> 端口：`SubAgentExecutorPort`　实现：进程内（生产）/ 降级执行器
+> 端口：`orchestration.subagent`（`SubAgentExecutorPort`）　实现：进程内（生产）/ 降级执行器
 
 ## 这一层解决什么问题
 

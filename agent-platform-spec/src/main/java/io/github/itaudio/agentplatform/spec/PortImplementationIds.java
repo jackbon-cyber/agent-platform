@@ -69,6 +69,14 @@ public final class PortImplementationIds {
     /** 知识检索 —— 内存态（降级实现）。 */
     public static final String KNOWLEDGE_RETRIEVER_IN_MEMORY = "knowledge.retriever.in-memory";
 
+    // ---- 知识索引端口（knowledge.indexer）------------------------------------------------
+
+    /** 知识索引 —— pgvector。 */
+    public static final String KNOWLEDGE_INDEXER_PGVECTOR = "knowledge.indexer.pgvector";
+
+    /** 知识索引 —— 内存态（降级实现）。 */
+    public static final String KNOWLEDGE_INDEXER_IN_MEMORY = "knowledge.indexer.in-memory";
+
     // ---- 语义记忆端口（memory.semantic）------------------------------------------------
 
     /** 语义记忆 —— pgvector。 */
@@ -205,6 +213,22 @@ public final class PortImplementationIds {
     }
 
     /**
+     * 返回「端口标识 → 该端口下全部实现标识」的完整映射。
+     *
+     * <p><b>为什么需要这个出口</b>：
+     * 守护测试要核对「SPI 里定义的每个端口都在本表登记」——
+     * 而 {@link #ofPort(String)} 只能回答「某个端口下有哪些实现」，
+     * 回答不了「本表登记了哪些端口」。
+     * 没有这个出口，守护测试就只能维护一份<b>手写副本</b> ——
+     * 而手写副本正是漂移的来源。
+     *
+     * @return 端口标识 → 实现标识集合的映射
+     */
+    public static Map<String, Set<String>> byPort() {
+        return BY_PORT;
+    }
+
+    /**
      * 判断给定标识是否为已登记的端口实现标识。
      *
      * @param implementationId 实现标识
@@ -233,6 +257,9 @@ public final class PortImplementationIds {
                 KNOWLEDGE_RETRIEVER_HTTP,
                 KNOWLEDGE_RETRIEVER_LOCAL_LEXICAL,
                 KNOWLEDGE_RETRIEVER_IN_MEMORY));
+        byPort.put("knowledge.indexer", Set.of(
+                KNOWLEDGE_INDEXER_PGVECTOR,
+                KNOWLEDGE_INDEXER_IN_MEMORY));
         byPort.put("memory.semantic", Set.of(
                 MEMORY_SEMANTIC_PGVECTOR, MEMORY_SEMANTIC_MEM0, MEMORY_SEMANTIC_IN_MEMORY));
         byPort.put("config.source", Set.of(CONFIG_SOURCE_HTTP, CONFIG_SOURCE_FILE));

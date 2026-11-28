@@ -1,6 +1,6 @@
 # 第 12 层　AI 配置中心
 
-> 端口：`AiConfigSourcePort`　实现：HTTP 配置中心 / 本地文件（降级）
+> 端口：`config.source`（`AiConfigSourcePort`）　实现：HTTP 配置中心 / 本地文件（降级）
 
 ## 这一层解决什么问题
 

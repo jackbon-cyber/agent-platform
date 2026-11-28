@@ -114,4 +114,41 @@ public interface VectorSqlDialect {
      * @return 施加在绑定参数表达式上的类型转换；不需要转换时返回空串
      */
     String vectorPresenceParameterCast(String boundExpression);
+
+    /**
+     * 生成「同一来源标识重复写入时执行更新而非新增副本」的整条 INSERT 语句。
+     *
+     * <p><b>为什么这属于方言</b>：
+     * 重复写入的处理方式<b>因数据库而异</b> ——
+     * PostgreSQL 用 {@code INSERT ... ON CONFLICT ... DO UPDATE}，
+     * 而「重复写入即新增副本」是<b>数据损坏</b>而非可接受的语义：
+     * 知识摄取是幂等重试的常态，同一来源标识被摄取两次必须只对应一份生效文档，
+     * 否则「哪条才是最新的」无从判断，检索结果的正确性随之失去依据。
+     *
+     * <p><b>为什么方言生成整条语句而不只是冲突子句</b>：
+     * PostgreSQL 的 {@code ON CONFLICT} 是 INSERT 的<b>后缀</b>，
+     * 而 H2 的 {@code MERGE INTO ... KEY (...)} 是<b>另一种句式</b> ——
+     * 它的 {@code KEY} 子句出现在 {@code VALUES} <b>之前</b>。
+     * 只抽「冲突子句」无法同时表达这两种句式，
+     * 强行抽象会让方言实现里出现「拼一半再拼另一半」的拼接逻辑 ——
+     * 那比直接生成整条语句更容易出错。
+     *
+     * <p><b>为什么不能靠「先删后插」绕开</b>：
+     * 先删后插存在一个窗口 —— 两者之间该来源在库里<b>不存在</b>，
+     * 此刻到达的检索会漏掉这条文档。
+     * 单条 upsert 没有这个窗口。
+     *
+     * @param tableName       目标表名
+     * @param insertColumns   待插入的列清单（逗号分隔）
+     * @param placeholders    值占位符清单（逗号分隔，与列清单一一对应）
+     * @param conflictColumns 冲突键列清单（逗号分隔）
+     * @param updateColumns   需要被更新的列清单（逗号分隔，与冲突键列不重叠）
+     * @return 完整的 upsert 语句
+     */
+    String upsertStatement(
+            String tableName,
+            String insertColumns,
+            String placeholders,
+            String conflictColumns,
+            String updateColumns);
 }

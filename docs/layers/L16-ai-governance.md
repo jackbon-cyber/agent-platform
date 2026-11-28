@@ -1,6 +1,6 @@
 # 第 16 层　AI 治理体系
 
-> 端口：`AuditSinkPort`　实现：本地文件 / 本地库（降级）
+> 端口：`audit.sink`（`AuditSinkPort`）　实现：本地文件 / 本地库（降级）
 
 ## 这一层解决什么问题
 

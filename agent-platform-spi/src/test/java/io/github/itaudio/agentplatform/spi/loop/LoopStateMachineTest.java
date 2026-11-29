@@ -166,4 +166,74 @@ class LoopStateMachineTest {
             assertTrue(anyRoleCanReach, "状态 " + state + " 没有任何角色可以推进到");
         }
     }
+
+    @Test
+    @DisplayName("状态序列图 —— 每个状态都登记了后继")
+    void 状态序列图每个状态都登记了后继() {
+        Map<LoopState, Set<LoopState>> graph = new EnumMap<>(LoopStateMachine.transitionGraph());
+        for (LoopState state : LoopState.values()) {
+            assertTrue(graph.containsKey(state), "状态 " + state + " 未在后继图中登记");
+        }
+    }
+
+    @Test
+    @DisplayName("终态没有后继 —— 任务项到达终态后不可再推进")
+    void 终态没有后继() {
+        assertTrue(LoopStateMachine.allowedSuccessors(LoopState.RESOLVE).isEmpty());
+        assertTrue(LoopStateMachine.allowedSuccessors(LoopState.REJECT).isEmpty());
+        assertFalse(LoopStateMachine.canTransition(LoopState.RESOLVE, LoopState.DONE));
+        assertFalse(LoopStateMachine.canTransition(LoopState.REJECT, LoopState.DONE));
+    }
+
+    @Test
+    @DisplayName("状态序列图 —— 主干路径合法")
+    void 状态序列图主干路径合法() {
+        assertTrue(LoopStateMachine.canTransition(LoopState.TODO, LoopState.DONE));
+        assertTrue(LoopStateMachine.canTransition(LoopState.DONE, LoopState.RESOLVE));
+        assertTrue(LoopStateMachine.canTransition(LoopState.DONE, LoopState.REOPEN));
+        assertTrue(LoopStateMachine.canTransition(LoopState.DONE, LoopState.BLOCK));
+        assertTrue(LoopStateMachine.canTransition(LoopState.REOPEN, LoopState.DONE));
+        assertTrue(LoopStateMachine.canTransition(LoopState.BLOCK, LoopState.DONE));
+        assertTrue(LoopStateMachine.canTransition(LoopState.BLOCK, LoopState.REJECT));
+    }
+
+    @Test
+    @DisplayName("状态序列图 —— 跳步与重复流转非法")
+    void 状态序列图跳步与重复流转非法() {
+        assertFalse(LoopStateMachine.canTransition(LoopState.TODO, LoopState.RESOLVE),
+                "不能从 todo 跳到 resolve");
+        assertFalse(LoopStateMachine.canTransition(LoopState.TODO, LoopState.TODO),
+                "不能重复进入同一状态");
+        assertFalse(LoopStateMachine.canTransition(LoopState.DONE, LoopState.DONE));
+        assertFalse(LoopStateMachine.canTransition(LoopState.DONE, LoopState.TODO),
+                "不能倒退到 todo");
+    }
+
+    @Test
+    @DisplayName("状态序列图与推进权矩阵必须一致 —— 任何一条边都须有角色能走")
+    void 状态序列图与推进权矩阵必须一致() {
+        for (Map.Entry<LoopState, Set<LoopState>> entry
+                : LoopStateMachine.transitionGraph().entrySet()) {
+            for (LoopState next : entry.getValue()) {
+                boolean someRoleCanDoIt = false;
+                for (LoopRole role : LoopRole.values()) {
+                    if (LoopStateMachine.canAdvance(role, next)) {
+                        someRoleCanDoIt = true;
+                        break;
+                    }
+                }
+                assertTrue(someRoleCanDoIt,
+                        "边 " + entry.getKey().id() + " → " + next.id()
+                                + " 没有任何角色可以走");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("状态序列图不可变")
+    void 状态序列图不可变() {
+        Map<LoopState, Set<LoopState>> graph = LoopStateMachine.transitionGraph();
+        assertThrows(UnsupportedOperationException.class,
+                () -> graph.put(LoopState.TODO, Set.of(LoopState.RESOLVE)));
+    }
 }

@@ -19,6 +19,11 @@ import io.github.itaudio.agentplatform.adapter.knowledge.local.InMemoryRetriever
 import io.github.itaudio.agentplatform.adapter.knowledge.local.LocalLexicalRetrieverAdapter;
 import io.github.itaudio.agentplatform.adapter.knowledge.pgvector.PgVectorIndexerAdapter;
 import io.github.itaudio.agentplatform.adapter.knowledge.pgvector.PgVectorRetrieverAdapter;
+import io.github.itaudio.agentplatform.adapter.loop.git.DegradedGitPlatformAdapter;
+import io.github.itaudio.agentplatform.adapter.loop.git.GiteaAdapter;
+import io.github.itaudio.agentplatform.adapter.loop.git.GitLabAdapter;
+import io.github.itaudio.agentplatform.adapter.loop.jdbc.JdbcLoopTaskTableAdapter;
+import io.github.itaudio.agentplatform.adapter.loop.memory.InMemoryLoopTaskTableAdapter;
 import io.github.itaudio.agentplatform.adapter.memory.mem0.Mem0SemanticMemoryAdapter;
 import io.github.itaudio.agentplatform.adapter.memory.memory.InMemorySemanticMemoryAdapter;
 import io.github.itaudio.agentplatform.adapter.memory.pgvector.PgVectorSemanticMemoryAdapter;
@@ -124,7 +129,14 @@ public final class ContractVerificationCatalog {
                     FileAuditSinkAdapter.IMPLEMENTATION_ID)),
             java.util.Map.entry("metrics.source", List.of(
                     LocalMetricsSourceAdapter.IMPLEMENTATION_ID,
-                    PrometheusMetricsSourceAdapter.IMPLEMENTATION_ID)));
+                    PrometheusMetricsSourceAdapter.IMPLEMENTATION_ID)),
+            java.util.Map.entry("loop.task.table", List.of(
+                    InMemoryLoopTaskTableAdapter.IMPLEMENTATION_ID,
+                    JdbcLoopTaskTableAdapter.IMPLEMENTATION_ID)),
+            java.util.Map.entry("loop.git.platform", List.of(
+                    GiteaAdapter.IMPLEMENTATION_ID,
+                    GitLabAdapter.IMPLEMENTATION_ID,
+                    DegradedGitPlatformAdapter.IMPLEMENTATION_ID)));
 
     private ContractVerificationCatalog() {
     }

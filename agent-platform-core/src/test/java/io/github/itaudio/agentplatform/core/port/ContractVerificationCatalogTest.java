@@ -225,6 +225,14 @@ class ContractVerificationCatalogTest {
                 io.github.itaudio.agentplatform.adapter.security.http.HttpThreatScannerAdapter
                         .IMPLEMENTATION_ID,
                 io.github.itaudio.agentplatform.adapter.security.local.LocalThreatScannerAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.loop.memory.InMemoryLoopTaskTableAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.loop.jdbc.JdbcLoopTaskTableAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.loop.git.GiteaAdapter.IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.loop.git.GitLabAdapter.IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.loop.git.DegradedGitPlatformAdapter
                         .IMPLEMENTATION_ID);
 
         List<String> uncovered = new java.util.ArrayList<>();

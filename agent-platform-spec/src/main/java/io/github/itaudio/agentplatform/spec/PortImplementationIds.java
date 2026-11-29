@@ -176,6 +176,25 @@ public final class PortImplementationIds {
     /** 子智能体执行 —— 兜底（降级实现）。 */
     public static final String ORCHESTRATION_SUBAGENT_FALLBACK = "orchestration.subagent.fallback";
 
+    // ---- 闭环任务表端口（loop.task.table）------------------------------------------------
+
+    /** 闭环任务表 —— JDBC（生产实现）。 */
+    public static final String LOOP_TASK_TABLE_JDBC = "loop.task.table.jdbc";
+
+    /** 闭环任务表 —— 内存态（降级实现）。 */
+    public static final String LOOP_TASK_TABLE_IN_MEMORY = "loop.task.table.in-memory";
+
+    // ---- Git 平台端口（loop.git.platform）------------------------------------------------
+
+    /** Git 平台 —— Gitea。 */
+    public static final String LOOP_GIT_PLATFORM_GITEA = "loop.git.platform.gitea";
+
+    /** Git 平台 —— GitLab。 */
+    public static final String LOOP_GIT_PLATFORM_GITLAB = "loop.git.platform.gitlab";
+
+    /** Git 平台 —— 降级（本地记录，不真正执行）。 */
+    public static final String LOOP_GIT_PLATFORM_DEGRADED = "loop.git.platform.degraded";
+
     /**
      * 端口标识 → 该端口下全部实现标识的映射。
      *
@@ -275,6 +294,11 @@ public final class PortImplementationIds {
                 ORCHESTRATION_SKILL_IN_MEMORY, ORCHESTRATION_SKILL_FALLBACK));
         byPort.put("orchestration.subagent", Set.of(
                 ORCHESTRATION_SUBAGENT_IN_PROCESS, ORCHESTRATION_SUBAGENT_FALLBACK));
+        byPort.put("loop.task.table", Set.of(
+                LOOP_TASK_TABLE_JDBC, LOOP_TASK_TABLE_IN_MEMORY));
+        byPort.put("loop.git.platform", Set.of(
+                LOOP_GIT_PLATFORM_GITEA, LOOP_GIT_PLATFORM_GITLAB,
+                LOOP_GIT_PLATFORM_DEGRADED));
         return Map.copyOf(byPort);
     }
 

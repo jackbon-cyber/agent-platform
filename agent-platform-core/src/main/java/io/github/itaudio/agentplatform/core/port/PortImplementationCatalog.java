@@ -42,6 +42,11 @@ import io.github.itaudio.agentplatform.adapter.orchestration.skill.FallbackSkill
 import io.github.itaudio.agentplatform.adapter.orchestration.skill.InMemorySkillExecutionAdapter;
 import io.github.itaudio.agentplatform.adapter.orchestration.subagent.FallbackSubAgentExecutor;
 import io.github.itaudio.agentplatform.adapter.orchestration.subagent.InProcessSubAgentExecutor;
+import io.github.itaudio.agentplatform.adapter.loop.git.DegradedGitPlatformAdapter;
+import io.github.itaudio.agentplatform.adapter.loop.git.GiteaAdapter;
+import io.github.itaudio.agentplatform.adapter.loop.git.GitLabAdapter;
+import io.github.itaudio.agentplatform.adapter.loop.jdbc.JdbcLoopTaskTableAdapter;
+import io.github.itaudio.agentplatform.adapter.loop.memory.InMemoryLoopTaskTableAdapter;
 import io.github.itaudio.agentplatform.adapter.security.http.HttpThreatScannerAdapter;
 import io.github.itaudio.agentplatform.adapter.security.local.LocalThreatScannerAdapter;
 import io.github.itaudio.agentplatform.spi.memory.EmbeddingStrategy;
@@ -128,6 +133,28 @@ public final class PortImplementationCatalog {
     /** 实现参数键 —— 数据库口令。 */
     public static final String PARAM_JDBC_PASSWORD = "jdbc-password";
 
+    /** 实现参数键 —— 租户标识。 */
+    public static final String PARAM_TENANT_ID = "tenant-id";
+
+    /** 实现参数键 —— Git 平台仓库属主。 */
+    public static final String PARAM_GIT_OWNER = "git-owner";
+
+    /** 实现参数键 —— Git 平台仓库名。 */
+    public static final String PARAM_GIT_REPOSITORY = "git-repository";
+
+    /** 实现参数键 —— Git 平台项目路径（命名空间/仓库名）。 */
+    public static final String PARAM_GIT_PROJECT_PATH = "git-project-path";
+
+    /**
+     * 默认租户标识 —— 未配置时使用。
+     *
+     * <p><b>为什么是「单租户」而不是「不限租户」</b>：
+     * 存储层按租户强制过滤，而「不限」意味着过滤条件可能为空 ——
+     * 那时一次漏写过滤就会跨租户返回数据。
+     * 显式的默认值让过滤条件永远存在。
+     */
+    public static final String DEFAULT_TENANT_ID = "default";
+
     /**
      * 默认向量维度 —— 未配置时使用。
      *
@@ -166,7 +193,7 @@ public final class PortImplementationCatalog {
      * @return 实现描述清单
      */
     public static List<PortImplementationDescriptor> descriptors() {
-        List<PortImplementationDescriptor> descriptors = new ArrayList<>(36);
+        List<PortImplementationDescriptor> descriptors = new ArrayList<>(42);
         descriptors.add(normal(HttpModelProvider.IMPLEMENTATION_ID, HttpModelProvider.PORT_ID, 10));
         descriptors.add(degraded(FixedResponseModelProvider.IMPLEMENTATION_ID,
                 FixedResponseModelProvider.PORT_ID, 900));
@@ -231,6 +258,14 @@ public final class PortImplementationCatalog {
                 InProcessSubAgentExecutor.PORT_ID, 10));
         descriptors.add(degraded(FallbackSubAgentExecutor.IMPLEMENTATION_ID,
                 FallbackSubAgentExecutor.PORT_ID, 900));
+        descriptors.add(normal(JdbcLoopTaskTableAdapter.IMPLEMENTATION_ID,
+                JdbcLoopTaskTableAdapter.PORT_ID, 10));
+        descriptors.add(degraded(InMemoryLoopTaskTableAdapter.IMPLEMENTATION_ID,
+                InMemoryLoopTaskTableAdapter.PORT_ID, 900));
+        descriptors.add(normal(GiteaAdapter.IMPLEMENTATION_ID, GiteaAdapter.PORT_ID, 10));
+        descriptors.add(normal(GitLabAdapter.IMPLEMENTATION_ID, GitLabAdapter.PORT_ID, 20));
+        descriptors.add(degraded(DegradedGitPlatformAdapter.IMPLEMENTATION_ID,
+                DegradedGitPlatformAdapter.PORT_ID, 900));
         return List.copyOf(descriptors);
     }
 
@@ -345,6 +380,25 @@ public final class PortImplementationCatalog {
                         request -> "子智能体 " + request.subAgentName() + " 未配置执行逻辑"));
         factories.put(FallbackSubAgentExecutor.IMPLEMENTATION_ID,
                 parameters -> new FallbackSubAgentExecutor());
+        factories.put(JdbcLoopTaskTableAdapter.IMPLEMENTATION_ID,
+                parameters -> new JdbcLoopTaskTableAdapter(
+                        loopTableConnectionProvider(parameters),
+                        parameters.getOrDefault(PARAM_TENANT_ID, DEFAULT_TENANT_ID)));
+        factories.put(InMemoryLoopTaskTableAdapter.IMPLEMENTATION_ID,
+                parameters -> new InMemoryLoopTaskTableAdapter());
+        factories.put(GiteaAdapter.IMPLEMENTATION_ID,
+                parameters -> new GiteaAdapter(
+                        required(parameters, PARAM_BASE_URI),
+                        required(parameters, PARAM_API_KEY),
+                        required(parameters, PARAM_GIT_OWNER),
+                        required(parameters, PARAM_GIT_REPOSITORY)));
+        factories.put(GitLabAdapter.IMPLEMENTATION_ID,
+                parameters -> new GitLabAdapter(
+                        required(parameters, PARAM_BASE_URI),
+                        required(parameters, PARAM_API_KEY),
+                        required(parameters, PARAM_GIT_PROJECT_PATH)));
+        factories.put(DegradedGitPlatformAdapter.IMPLEMENTATION_ID,
+                parameters -> new DegradedGitPlatformAdapter());
         return Map.copyOf(factories);
     }
 
@@ -377,6 +431,11 @@ public final class PortImplementationCatalog {
         required.put(HttpEvalJudgeAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
         required.put(PrometheusMetricsSourceAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
         required.put(HttpThreatScannerAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
+        required.put(JdbcLoopTaskTableAdapter.IMPLEMENTATION_ID, List.of(PARAM_JDBC_URL));
+        required.put(GiteaAdapter.IMPLEMENTATION_ID,
+                List.of(PARAM_BASE_URI, PARAM_API_KEY, PARAM_GIT_OWNER, PARAM_GIT_REPOSITORY));
+        required.put(GitLabAdapter.IMPLEMENTATION_ID,
+                List.of(PARAM_BASE_URI, PARAM_API_KEY, PARAM_GIT_PROJECT_PATH));
         return Map.copyOf(required);
     }
 
@@ -566,6 +625,26 @@ public final class PortImplementationCatalog {
      * @throws IllegalStateException 连接串缺失时抛出
      */
     private static PgVectorIndexerAdapter.ConnectionProvider indexerConnectionProvider(
+            Map<String, String> parameters) {
+        String url = required(parameters, PARAM_JDBC_URL);
+        String username = parameters.getOrDefault(PARAM_JDBC_USERNAME, "");
+        String password = parameters.getOrDefault(PARAM_JDBC_PASSWORD, "");
+        return () -> java.sql.DriverManager.getConnection(url, username, password);
+    }
+
+    /**
+     * 构造闭环任务表用的连接提供者。
+     *
+     * <p><b>为什么与 pgvector 侧的连接提供者分开</b>：
+     * 它们的连接供给接口是<b>两个互不相关的类型</b>
+     * （各自定义在各自的实现类里），不能互相赋值。
+     * 复用会让「闭环任务表依赖 pgvector 的连接接口」成为既成事实。
+     *
+     * @param parameters 参数映射
+     * @return 连接提供者
+     * @throws IllegalStateException 连接串缺失时抛出
+     */
+    private static JdbcLoopTaskTableAdapter.ConnectionProvider loopTableConnectionProvider(
             Map<String, String> parameters) {
         String url = required(parameters, PARAM_JDBC_URL);
         String username = parameters.getOrDefault(PARAM_JDBC_USERNAME, "");

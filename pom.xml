@@ -28,6 +28,11 @@
     <module>agent-platform-bi</module>
     <module>agent-platform-e2e</module>
     <module>agent-platform-distribution</module>
+    <!--
+      闭环层：四条 Loop 的平台级装配。
+      放在 distribution 之后 —— 它依赖 core，而 core 在此之前已完成构建。
+    -->
+    <module>agent-platform-loop</module>
   </modules>
 
   <properties>

@@ -23,6 +23,41 @@ agent-platform:
   #   layer-by-layer —— 逐层独立部署（架构前提已就位，完整装配配置顺延）
   # 写错会在启动时报错而不是静默回退 —— 静默回退会让平台看起来正常、只是少了几层能力。
   deployment-profile: ${AGENT_PLATFORM_DEPLOYMENT_PROFILE:default}
+  # 闭环层开关：关闭时不引入闭环的任何装配与行为。
+  # 默认关闭 —— 闭环不是所有业务都需要的能力，
+  # 「默认开启但悄悄降级」比「默认关闭」要诚实得多。
+  loop:
+    enabled: ${AGENT_PLATFORM_LOOP_ENABLED:false}
+  # 端口装配：端口标识用 dot.case，配置键用 kebab-case（短横线 ↔ 点互相转换）。
+  # 未显式指定的端口走「定义声明 > 默认实现 > 降级实现」的优先级链。
+  ports:
+    # 闭环任务表：四条 Loop 之间的唯一交接介质。
+    #   jdbc       —— 生产实现，状态落 PostgreSQL（需先建 V3__agent_platform_loop.sql 的表）
+    #   in-memory  —— 降级实现，状态存内存，进程退出即丢（仅供本地验证）
+    loop-task-table:
+      implementation: ${AGENT_PLATFORM_LOOP_TASK_TABLE_IMPLEMENTATION:loop.task.table.in-memory}
+      options:
+        loop.task.table.jdbc:
+          jdbc-url: ${AGENT_PLATFORM_LOOP_JDBC_URL:jdbc:postgresql://localhost:5432/agentplatform}
+          jdbc-username: ${AGENT_PLATFORM_LOOP_JDBC_USERNAME:agentplatform}
+          jdbc-password: ${AGENT_PLATFORM_LOOP_JDBC_PASSWORD:}
+          tenant-id: ${AGENT_PLATFORM_TENANT_ID:default}
+    # Git 平台：提单与提 MR 的落点。
+    #   gitea      —— 本地验证（Gitea）
+    #   gitlab     —— 生产（GitLab）
+    #   degraded   —— 降级实现，只记录到本地不真正执行
+    loop-git-platform:
+      implementation: ${AGENT_PLATFORM_LOOP_GIT_PLATFORM_IMPLEMENTATION:loop.git.platform.degraded}
+      options:
+        loop.git.platform.gitea:
+          base-uri: ${AGENT_PLATFORM_LOOP_GITEA_BASE_URI:http://localhost:3000}
+          api-key: ${AGENT_PLATFORM_LOOP_GITEA_API_KEY:}
+          git-owner: ${AGENT_PLATFORM_LOOP_GITEA_OWNER:}
+          git-repository: ${AGENT_PLATFORM_LOOP_GITEA_REPOSITORY:}
+        loop.git.platform.gitlab:
+          base-uri: ${AGENT_PLATFORM_LOOP_GITLAB_BASE_URI:http://localhost:8929}
+          api-key: ${AGENT_PLATFORM_LOOP_GITLAB_API_KEY:}
+          git-project-path: ${AGENT_PLATFORM_LOOP_GITLAB_PROJECT_PATH:}
 
 management:
   endpoints:

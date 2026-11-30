@@ -1,6 +1,8 @@
 package io.github.itaudio.agentplatform.core.capability.port;
 
 import io.github.itaudio.agentplatform.core.capability.knowledge.KnowledgeProviderRegistry;
+import io.github.itaudio.agentplatform.core.capability.loop.LoopGitPlatformRegistry;
+import io.github.itaudio.agentplatform.core.capability.loop.LoopTaskTableRegistry;
 import io.github.itaudio.agentplatform.core.capability.mcp.McpToolInvokerRegistry;
 import io.github.itaudio.agentplatform.core.capability.memory.LongTermStoreRegistry;
 import io.github.itaudio.agentplatform.core.capability.message.MessageBusRegistry;
@@ -135,6 +137,35 @@ public final class CapabilitySideTargets {
      */
     public CapabilitySideTargets register(MessageBusRegistry registry) {
         return register(MessageBusRegistry.class, registry);
+    }
+
+    /**
+     * 登记部署级默认闭环任务表注册表。
+     *
+     * <p><b>为什么任务表是部署级设施</b>：
+     * 四条 Loop 是<b>四个不同的智能体</b>，但它们共享<b>同一张任务表</b> ——
+     * 任务表是它们之间的交接介质。
+     * 若任务表按智能体装配，每个智能体都会得到自己的一份，
+     * 「交接」就不存在了，闭环退化成四条互不相干的流水线。
+     *
+     * @param registry 闭环任务表注册表；不可为 {@code null}
+     * @return 本集合（便于链式登记）
+     */
+    public CapabilitySideTargets register(LoopTaskTableRegistry registry) {
+        return register(LoopTaskTableRegistry.class, registry);
+    }
+
+    /**
+     * 登记部署级默认 Git 平台注册表。
+     *
+     * <p><b>为什么 Git 平台也是部署级设施</b>：
+     * 提单与提 MR 的落点由部署决定，不由某个智能体的能力声明决定。
+     *
+     * @param registry Git 平台注册表；不可为 {@code null}
+     * @return 本集合（便于链式登记）
+     */
+    public CapabilitySideTargets register(LoopGitPlatformRegistry registry) {
+        return register(LoopGitPlatformRegistry.class, registry);
     }
 
     /**

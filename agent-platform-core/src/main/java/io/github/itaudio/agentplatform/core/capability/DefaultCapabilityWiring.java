@@ -7,6 +7,8 @@ import io.github.itaudio.agentplatform.core.capability.mcp.McpServerCapability;
 import io.github.itaudio.agentplatform.core.capability.mcp.McpToolInvokerRegistry;
 import io.github.itaudio.agentplatform.core.capability.memory.EpisodicMemoryCapability;
 import io.github.itaudio.agentplatform.core.capability.memory.LongTermMemoryCapability;
+import io.github.itaudio.agentplatform.core.capability.loop.LoopGitPlatformRegistry;
+import io.github.itaudio.agentplatform.core.capability.loop.LoopTaskTableRegistry;
 import io.github.itaudio.agentplatform.core.capability.memory.LongTermStoreRegistry;
 import io.github.itaudio.agentplatform.core.capability.memory.ShortTermMemoryCapability;
 import io.github.itaudio.agentplatform.core.capability.memory.WorkingMemoryCapability;
@@ -286,6 +288,14 @@ public final class DefaultCapabilityWiring {
         //    消息总线是<b>部署级</b>设施，不归属某个具体能力 ——
         //    因此这里只登记落点，不创建能力。
         targets.register(new MessageBusRegistry());
+
+        // ⑧′ 部署级默认闭环任务表与 Git 平台注册表 —— 端口绑定阶段要把
+        //    {@code loop.task.table} 与 {@code loop.git.platform} 端口选中的实现接进来。
+        //    两者都是<b>部署级</b>设施：四条 Loop 是四个智能体，
+        //    但共享同一张任务表（任务表是它们之间的交接介质）。
+        //    若按智能体装配，每个智能体各得一份，交接就不存在了。
+        targets.register(new LoopTaskTableRegistry());
+        targets.register(new LoopGitPlatformRegistry());
 
         // ⑧ 链路追踪与权限管控 —— 无外部依赖。
         capabilities.put(TracingCapability.CAPABILITY_ID, new TracingCapability());

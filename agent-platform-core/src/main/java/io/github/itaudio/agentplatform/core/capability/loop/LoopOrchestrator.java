@@ -131,15 +131,31 @@ public final class LoopOrchestrator {
     /**
      * 返回某状态该由哪条业务线接手。
      *
+     * <p><b>为什么这条不依赖任务表</b>：
+     * 业务线映射是<b>纯规则</b>，与部署配置无关 ——
+     * 所以它在任何部署形态下都成立，包括任务表尚未接入时。
+     * 提供静态入口是为了让「不持有任务表的调用方」也能查询这条规则。
+     *
+     * @param state 状态；不可为 {@code null}
+     * @return 接手的业务线；不可为 {@code null}
+     * @throws IllegalArgumentException 参数为 {@code null} 时抛出
+     */
+    public static LoopLine handoffLineOf(LoopState state) {
+        if (state == null) {
+            throw new IllegalArgumentException("状态不能为空");
+        }
+        return HANDOFF_LINES.get(state);
+    }
+
+    /**
+     * 返回某状态该由哪条业务线接手。
+     *
      * @param state 状态；不可为 {@code null}
      * @return 接手的业务线；不可为 {@code null}
      * @throws IllegalArgumentException 参数为 {@code null} 时抛出
      */
     public LoopLine handoffLineFor(LoopState state) {
-        if (state == null) {
-            throw new IllegalArgumentException("状态不能为空");
-        }
-        return HANDOFF_LINES.get(state);
+        return handoffLineOf(state);
     }
 
     /**

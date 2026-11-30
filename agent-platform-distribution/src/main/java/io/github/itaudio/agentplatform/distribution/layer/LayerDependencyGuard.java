@@ -132,6 +132,10 @@ public final class LayerDependencyGuard {
         MODULE_LEVELS.put("server", LEVEL_RUNTIME);
         MODULE_LEVELS.put("starter", LEVEL_RUNTIME);
         MODULE_LEVELS.put("config", LEVEL_RUNTIME);
+        // 闭环层 —— 依赖 L1（core）；四条 Loop 的平台级装配。
+        // 归入 L3（运行接入层）而非 L1：它虽无 Web 运行时，
+        // 但它是<b>部署级装配</b>的产物，语义上与 starter 同侧。
+        MODULE_LEVELS.put("loop", LEVEL_RUNTIME);
         // L4 业务应用层。
         MODULE_LEVELS.put("bi", LEVEL_APPLICATION);
         MODULE_LEVELS.put("e2e", LEVEL_APPLICATION);

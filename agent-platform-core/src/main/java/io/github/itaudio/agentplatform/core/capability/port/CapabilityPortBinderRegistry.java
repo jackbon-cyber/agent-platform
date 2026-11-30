@@ -9,13 +9,15 @@ import java.util.Optional;
  * 端口绑定器注册表 —— 管理<b>从端口到能力侧的桥接策略</b>。
  *
  * <p><b>它承载的是哪 15 个？</b>：
- * 15 个端口中，有 6 个在装配期需要桥接到能力侧：
+ * 15 个端口中，有 8 个在装配期需要桥接到能力侧：
  * <ul>
  *   <li>{@code knowledge.retriever} → {@code KnowledgeProviderRegistry}（需契约桥接）；</li>
  *   <li>{@code memory.semantic} → {@code LongTermStoreRegistry}（直接绑定）；</li>
  *   <li>{@code orchestration.mcp} → {@code McpToolInvokerRegistry}（直接绑定）；</li>
  *   <li>{@code security.threat} → {@code SkillScannerRegistry}（需契约桥接）；</li>
  *   <li>{@code message.bus} → {@code MessageBusRegistry}（直接绑定）；</li>
+ *   <li>{@code loop.task.table} → {@code LoopTaskTableRegistry}（直接绑定）；</li>
+ *   <li>{@code loop.git.platform} → {@code LoopGitPlatformRegistry}（直接绑定）；</li>
  *   <li>{@code model.provider} → 框架模型注册表（由 {@code ModelAssemblyWiring} 负责）。</li>
  * </ul>
  * 其余 9 个端口在能力层无落点 —— 它们供评测流程、部署编排、配置中心等
@@ -47,6 +49,8 @@ public final class CapabilityPortBinderRegistry {
         registry.registerBinder(new McpToolInvokerPortBinder());
         registry.registerBinder(new ThreatScannerPortBinder());
         registry.registerBinder(new MessageBusPortBinder());
+        registry.registerBinder(new LoopTaskTablePortBinder());
+        registry.registerBinder(new LoopGitPlatformPortBinder());
         return registry;
     }
 

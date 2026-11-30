@@ -169,6 +169,22 @@
       也托管 H2（3.3.5 对应 2.2.224），不显式管理会解析出旧版本。
     -->
     <h2.version>2.3.232</h2.version>
+    <!--
+      缺陷复现用例的默认排除标签。
+
+      <b>为什么放在父 POM 的属性里</b>：
+      这个标签同时被「用例侧」（{@code @Tag}）与「构建侧」（surefire 的
+      {@code excludedGroups}）引用 ——
+      属性是唯一能让两侧引用同一份定义的载体，
+      字面量写两遍则改名必漏一处。
+
+      <b>为什么默认是「排除」</b>：
+      缺陷复现用例<b>预期失败</b>，
+      它们是闭环的取证对象而非待修的回归失败；
+      参与默认构建会让门禁永远红，失去判别力。
+      需要执行时用 {@code -Ploop-defect-repro} 置空本属性。
+    -->
+    <demo.defect.repro.excludedGroups>loop-defect-repro</demo.defect.repro.excludedGroups>
   </properties>
 
   <dependencyManagement>

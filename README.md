@@ -1,6 +1,6 @@
 # AI 原生应用平台 —— 企业级脚手架
 
-以 **17 层可插拔架构** 为骨架的企业级 AI 应用脚手架。核心主张：把每一层的技术选型变成**可替换的端口**，让企业拿一套骨架就能对接自己的技术栈。
+以 **18 层可插拔架构** 为骨架的企业级 AI 应用脚手架。核心主张：把每一层的技术选型变成**可替换的端口**，让企业拿一套骨架就能对接自己的技术栈。
 
 配套示范应用 **智能问数（BI）**：自然语言提问 → 意图识别 → 澄清 → 编排 → 取数 → **带溯源与置信度的结果**。
 
@@ -10,7 +10,7 @@
 
 企业做 AI 应用时，90% 的架构决策是重复的：消息队列选哪个、模型怎么接、向量库怎么存、配置怎么管、扫描失败怎么办。绝大多数项目的答案是「各选各的」，于是每个项目都要重新踩一遍坑，且无法互相复用。
 
-这个骨架把这些决策**收敛成 17 组端口契约**：
+这个骨架把这些决策**收敛成 18 组端口契约**：
 
 - **换实现不改业务代码** —— 换 Kafka、换 pgvector、换模型厂商，只加一个 `adapter`，业务层零改动
 - **降级必须显式** —— 每个端口都有降级实现，且降级状态在装配期与运行期都可见，不存在「线上悄悄降级了没人知道」
@@ -155,10 +155,10 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 | **[docs/operations-manual.md](docs/operations-manual.md)** | **操作手册 —— 手把手：部署平台 → 接入自己的 AI Agent → 上线**（先看这份） |
 | [docs/onboarding-guide.md](docs/onboarding-guide.md) | 接入手册：十分钟接入 17 层能力（偏开发视角） |
 | [docs/deployment-runbook.md](docs/deployment-runbook.md) | 部署手册：裸机 / K8s 部署路线、生产注意事项、上线检查清单 |
-| [docs/layers/](docs/layers/) | 17 层逐层讲解：解决什么问题 / 职责边界 / 企业怎么改 + 常见坑 |
+| [docs/layers/](docs/layers/) | 18 层逐层讲解：解决什么问题 / 职责边界 / 企业怎么改 + 常见坑 |
 | [docs/secondary-development.md](docs/secondary-development.md) | 二次开发：加一个端口实现 / 加一个业务 Skill / 接自有数据源 |
 | [docs/known-limitations.md](docs/known-limitations.md) | 本期不覆盖的能力与原因 |
-| [docs/adr/](docs/adr/) | 10 篇架构决策记录（选项 / 选定 / 理由 / 否决理由 / 代价） |
+| [docs/adr/](docs/adr/) | 12 篇架构决策记录（选项 / 选定 / 理由 / 否决理由 / 代价） |
 
 ---
 
@@ -181,7 +181,7 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 
 ## 架构说明
 
-### 17 层能力与端口契约
+### 18 层能力与端口契约
 
 平台的每一层都对应**一组端口契约**，放在 `agent-platform-spi/`。
 业务代码只依赖契约，不依赖任何实现：
@@ -205,6 +205,7 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 | L15 | `security.threat` | 威胁扫描 | HTTP 扫描器 | 本地规则扫描 |
 | L16 | `audit.sink` | 审计留痕 | 文件审计 / 本地库 | 本地审计 |
 | L17 | `metrics.source` | 指标采集与弹性伸缩 | Prometheus | 本地指标 |
+| L18 | `loop.task.table`<br>`loop.git.platform` | 多智能体闭环（任务轨迹 / 提单落点） | PostgreSQL / Gitea / GitLab | 内存任务表 / 本地记录 |
 
 > 表中的端口标识是 `agent-platform-spi/` 里的**契约常量**，
 > 例如 `ModelProviderPort.PORT_ID = "model.provider"`。
@@ -217,6 +218,11 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 > **L11 的情景记忆不是端口**：`EpisodicStore` 是能力侧 SPI 契约（`spi.memory`），
 > 平台上没有独立的部署期实现选择，因此**不声明 `PORT_ID`**，
 > 也不在端口清单里占位；部署期可替换的记忆存储边界是 `memory.semantic`。
+>
+> **L18 的两条端口是部署级设施**：任务表与 Git 平台不属于任何单一能力，
+> 它们在**部署期**绑定而不是等智能体装配时顺带发生 ——
+> 四条 Loop 是四个智能体，但共享**同一张**任务表，
+> 按智能体装配的话每个智能体各得一份，"交接"就不存在了。
 >
 > 逐层的详细讲解（解决什么问题 / 职责边界 / 企业怎么改 + 常见坑）见 **[docs/layers/](docs/layers/)**。
 
@@ -244,7 +250,7 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 
 ### 关键设计决策（ADR）
 
-10 篇 ADR 记录了每个关键取舍的**选项 / 选定 / 理由 / 否决理由 / 代价**：
+12 篇 ADR 记录了每个关键取舍的**选项 / 选定 / 理由 / 否决理由 / 代价**：
 
 | ADR | 决策 |
 |---|---|
@@ -258,6 +264,8 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 | [0008](docs/adr/ADR-0008-ontology-reverse-extraction.md) | 本体反向提取 |
 | [0009](docs/adr/ADR-0009-bi-ontology-validation.md) | BI 本体校验 |
 | [0010](docs/adr/ADR-0010-xinchuang-abstract-only.md) | 信创只做抽象，不做具体适配 |
+| [0011](docs/adr/ADR-0011-loop-state-machine-in-code.md) | 闭环推进权矩阵以代码常量固化 |
+| [0012](docs/adr/ADR-0012-git-platform-port-dual-adapter.md) | Git 平台端口双适配器，且不提供合并 |
 
 ---
 
@@ -265,16 +273,18 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 
 ```
 agent-platform/
-├── agent-platform-spi/          # 零框架依赖的能力契约（17 组端口）
+├── agent-platform-spi/          # 零框架依赖的能力契约（18 组端口）
 ├── agent-platform-spec/         # AgentSpec 声明与校验
 ├── agent-platform-adapter/      # 端口实现（唯一允许引用厂商 SDK 的地方）
 ├── agent-platform-core/         # 装配与路由（PortRegistry / AssemblySnapshot）
 ├── agent-platform-runtime/      # 会话、租户、存储实现
 ├── agent-platform-server/       # 平台服务聚合
 ├── agent-platform-bi/           # 智能问数示范应用
+├── agent-platform-loop/         # 多智能体闭环层（任务轨迹 / 提单落点）
+├── agent-platform-loop-demo/    # 闭环验证用被测应用（三处可复现缺陷）
 └── docs/
-    ├── layers/                  # 17 层逐层讲解
-    ├── adr/                     # ADR-0001 ~ ADR-0010
+    ├── layers/                  # 18 层逐层讲解
+    ├── adr/                     # ADR-0001 ~ ADR-0012
     ├── secondary-development.md
     └── known-limitations.md
 ```

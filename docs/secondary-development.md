@@ -553,7 +553,125 @@ mvn -pl agent-platform-adapter test -Dtest=KnowledgeRetrieverContractTest
 
 ---
 
-## 四、常见坑
+## 四、接入一个新的 Git 平台实现（闭环层的落点）
+
+闭环的修复交付要落到某个 Git 平台。平台已有 Gitea 与 GitLab 两个实现，
+接企业自研（Gerrit / CodeArts / 内网 GitLab）时**新写一个实现即可，闭环代码一行不改**。
+
+### 步骤 1：确认契约
+
+```bash
+cat agent-platform-spi/src/main/java/io/github/itaudio/agentplatform/spi/loop/GitPlatformPort.java
+```
+
+契约只有三个动作，**没有 `merge`**：
+
+| 动作 | 契约方法 | 说明 |
+|---|---|---|
+| 提单 | `openIssue(IssueRequest)` | 必须携带失败取证与失败分类 |
+| 提交修复 | `submitFix(FixSubmission)` | 必须携带修复分支、修复提交与自测结果 |
+| 触发构建 | `triggerBuild(String fixRef)` | 必须在提交修复之后发生 |
+
+**为什么不给 `merge`**：合并是人工闸门。**不给能力，比给能力再加限制更可靠** ——
+若端口提供 `merge`，AI 侧就可能调用它；不提供则越权在物理上不可能发生。
+详见 [ADR-0012](adr/ADR-0012-git-platform-port-dual-adapter.md)。
+
+### 步骤 2：写实现
+
+```
+agent-platform-adapter/src/main/java/io/github/itaudio/agentplatform/adapter/loop/git/
+    YourGitAdapter.java
+```
+
+```java
+public final class YourGitAdapter implements GitPlatformPort {
+
+    /** 实现标识 —— 必须登记进 PortImplementationIds。 */
+    public static final String IMPLEMENTATION_ID = PortImplementationIds.LOOP_GIT_PLATFORM_GITEA;
+
+    @Override
+    public PortCapability capability() {
+        return new PortCapability(Map.of(PortCapability.DEGRADED, "false"));
+    }
+
+    @Override
+    public String openIssue(IssueRequest request) {
+        // 契约要求：取证与失败分类都要落到单据正文里。
+        // 实现内部怎么组织正文由你决定，但内容不能丢。
+        ...
+    }
+}
+```
+
+三条硬性要求：
+
+| 要求 | 原因 |
+|---|---|
+| 异常类型用 `GitPlatformPort.GitPlatformException` | 调用方要区分「业务失败」与「技术故障」 |
+| 签名里**不能出现厂商类型** | 否则换厂商要改契约 |
+| `capability()` 如实声明 `DEGRADED` | 装配期要判定兼容性 |
+
+### 步骤 3：登记实现标识
+
+改三处：
+
+1. `agent-platform-spec/.../PortImplementationIds.java` —— 加常量
+   （如 `LOOP_GIT_PLATFORM_YOUR = "loop.git.platform.your"`），并在
+   `implementationsByPort()` 里挂到 `loop.git.platform` 下；
+2. `agent-platform-adapter/.../PortImplementationCatalog` —— 登记工厂；
+3. `agent-platform-adapter/.../PortImplementationCatalog.requiredParameters()` ——
+   声明该实现需要哪些配置参数。
+
+> **实现标识必须登记** —— 守护测试 `PortIdentifierConsistencyTest` 会校验
+> 「SPI 的每个 `PORT_ID` 在 `PortImplementationIds` 与 `ContractVerificationCatalog` 中有登记」。
+
+### 步骤 4：写契约测试（复用同一套断言）
+
+**不要新写一套断言** —— 已有共享契约套件：
+
+```
+agent-platform-adapter/src/test/java/io/github/itaudio/agentplatform/adapter/contract/GitPlatformContract.java
+```
+
+你的实现只需在测试类里注册进来：
+
+```java
+class YourGitAdapterContractTest {
+    @Test
+    void contractHolds() {
+        new GitPlatformContract().verify(new YourGitAdapter(...));
+    }
+}
+```
+
+契约测试的价值在于**实现之间的一致性**（见本文「坑 4」）：
+只测一个实现，它就退化成了这个实现的单元测试。
+
+### 步骤 5：让它可被配置选中
+
+```yaml
+agent-platform:
+  ports:
+    loop-git-platform:
+      implementation: loop.git.platform.your
+      options:
+        loop.git.platform.your:
+          base-uri: ${YOUR_GIT_BASE_URI}
+          api-key: ${YOUR_GIT_API_KEY}
+```
+
+装配期会核对所选实现**需要的参数是否齐备** ——
+缺参数时报「参数缺失」而不是等到运行期才失败。
+
+### 步骤 6：验证
+
+```bash
+mvn -pl agent-platform-adapter test -Dtest=YourGitAdapterContractTest
+```
+
+---
+
+## 五、常见坑
 
 ### 坑 1：在契约接口的方法签名里用厂商类型
 
@@ -585,7 +703,7 @@ Map<String, Object> fetch(String topic);
 
 ---
 
-## 五、常用验证命令速查
+## 六、常用验证命令速查
 
 | 目的 | 命令 |
 |---|---|
@@ -595,10 +713,17 @@ Map<String, Object> fetch(String topic);
 | 厂商依赖禁令 | `mvn -pl agent-platform-spi verify` |
 | 演示环境健康检查 | `pwsh -File agent-platform-bi/scripts/health-check.ps1` |
 | 重置演示数据 | `pwsh -File agent-platform-bi/scripts/reset-demo-data.ps1` |
+| 闭环端到端验证 | `pwsh -File agent-platform-loop-demo/scripts/verify-loop-closure.ps1` |
+| 闭环缺陷复现用例 | `mvn -pl agent-platform-loop-demo test -Ploop-defect-repro` |
+
+> 闭环端到端验证需要先起平台（`agent-platform.loop.enabled=true`）与被测应用，
+> 详见 [docs/layers/L18-loop-closure.md](layers/L18-loop-closure.md)。
+> 内存约束与降级跑法见
+> [agent-platform-loop-demo/docs/memory-requirements.md](../agent-platform-loop-demo/docs/memory-requirements.md)。
 
 ---
 
-## 六、读代码的顺序建议
+## 七、读代码的顺序建议
 
 第一次接触这个 codebase，建议按这个顺序读：
 
@@ -609,3 +734,4 @@ Map<String, Object> fetch(String topic);
 5. `agent-platform-adapter/.../intent/fallback/FallbackIntentResolver.java` —— 对应的降级实现
 6. `agent-platform-bi/.../query/SqlGenerator.java` —— 语义层如何约束 SQL 生成
 7. `agent-platform-bi/.../query/ReadOnlyGuard.java` —— 护栏的实现思路
+8. `agent-platform-spi/.../loop/LoopStateMachine.java` —— 为什么推进权必须是代码常量（[ADR-0011](adr/ADR-0011-loop-state-machine-in-code.md)）

@@ -46,6 +46,40 @@
 
 ## 验证方式
 
-- `GitPlatformPortContract`：一套测试，两个实现各跑一遍；Gitea 在本地 CI 跑，GitLab 在有凭据的环境跑
+- `GitPlatformPortContract`：一套测试，两个实现各跑一遍；Gitea 在本地 CI 跑，GitLab 在有凭据 环境跑
 - 契约测试断言端口的动作集合恰为三个，**不含 merge**
 - 装配期校验：`loop.git.platform` 未选定实现时报可定位错误，**不静默降级为空实现** —— 与 ADR-0002 的「无扫描器时拒绝而不是放行」同一取向
+
+## 补充：第三个实现 —— 降级实现
+
+除 Gitea 与 GitLab 外，平台还提供 `DegradedGitPlatformAdapter`：
+
+- `openIssue` 返回 `local-issue-N`，`submitFix` 返回 `local-fix-N`，**不真正执行**；
+- 动作被记录到本地日志，便于事后追溯「本来会发生什么」。
+
+**为什么降级实现不静默放行**：降级实现的语义是「用更弱但仍然正确的手段达成同样的目的」。
+「提单成功但其实什么都没发生」是**最危险的一类静默降级** ——
+它会让闭环看起来跑通了，而实际上没有任何东西被提交。
+
+因此降级事实必须**显式可见**：
+
+- `PortCapability.DEGRADED` 如实声明为 `"true"`；
+- `LoopGitPlatformRegistry` 保留降级标记与原因；
+- `GET /api/v1/loop/wiring` 如实报告 `gitPlatformDegraded`。
+
+**装配期校验不因降级而失败** —— 降级是**合法的部署形态**
+（本地验证、演示环境都用它），校验器只要求它「被显式标注」，不要求它「不是降级的」。
+
+## 补充：为什么触发构建的实现细节不泄漏到契约
+
+Gitea 用 Actions（`workflow_dispatch` 事件），GitLab 用 Pipeline（`POST /projects/:id/pipeline`）。
+两者的端点、请求体与响应结构完全不同。
+
+契约只承诺**共同语义**：「提交修复后触发一次构建，返回构建标识」。
+具体触发方式由实现内部处理：
+
+- Gitea 实现把工作流名写死为部署侧约定的 `loop-verify`；
+- GitLab 实现使用目标分支作为 ref。
+
+**不让契约泄漏厂商差异** —— 换 Git 平台时，调用方（闭环的 FIX 线）代码不变。
+若契约暴露了「工作流名」这种厂商概念，换平台就意味着改契约与全部调用方。

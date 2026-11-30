@@ -24,17 +24,85 @@ import java.util.Set;
  * 契约测试与生产装配在<b>不同的 JVM</b> 里运行
  * （前者是 surefire，后者是应用启动）。
  * 静态字段无法跨进程传递。
+ *
+ * <p><b>为什么登记文件要按工作区隔离</b>：
+ * 登记文件若使用<b>全局固定名</b>，那么同一台机器上并行开发的不同分支
+ * （例如 git worktree）会把登记写进<b>同一份文件</b> ——
+ * 一个分支引入的实现会被另一个分支的核对读到，
+ * 表现为「清单与实际登记不一致」这类<b>与被测行为无关</b>的失败。
+ * 更糟的是：分支 A 已登记的实现会<b>冒充</b>分支 B 的验证凭据，
+ * 让门禁放行分支 B 里从未跑过的实现 ——
+ * 那正是这份登记文件要防止的事。
+ * 因此文件名带上<b>工作区路径的哈希</b>，
+ * 让不同 worktree、不同项目副本各自独立。
  */
 public final class ContractVerificationRegistry {
 
-    /** 登记文件路径。 */
-    private static final java.nio.file.Path REGISTRY_FILE =
-            java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "agent-platform-contract-verified.txt");
+    /** 登记文件所在目录。 */
+    private static final java.nio.file.Path REGISTRY_DIRECTORY =
+            java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "agent-platform-contract-verified");
 
     /** 登记文件锁。 */
     private static final Object LOCK = new Object();
 
     private ContractVerificationRegistry() {
+    }
+
+    /**
+     * 登记文件路径 —— 按工作区隔离。
+     *
+     * <p><b>为什么用「工作区标识」而不是全局固定名</b>：
+     * 全局固定名会让同一台机器上并行开发的多个 git worktree
+     * 把登记写进<b>同一份文件</b> ——
+     * 一个分支的实现会被另一个分支的核对读到，
+     * 表现为「清单与实际登记不一致」这类<b>与被测行为无关</b>的失败。
+     * 更糟的是别的分支已登记的实现会<b>冒充</b>本分支的验证凭据，
+     * 让门禁放行本分支里从未跑过的实现 ——
+     * 那正是这份登记文件要防止的事。
+     *
+     * <p><b>为什么隔离键取工作区标识而不是工作目录</b>：
+     * 写入方在 adapter 模块、读取方在 core 模块，
+     * 而 surefire 的默认工作目录是<b>各模块的 basedir</b> ——
+     * 用工作目录会让两者落到不同文件，门禁永远读到空登记，
+     * 守卫被静默削弱。工作区标识由父 pom 统一注入，对所有模块是同一个值。
+     *
+     * @return 登记文件路径
+     */
+    public static java.nio.file.Path registryFile() {
+        String workspace = System.getProperty("agent.platform.workspace.id");
+        if (workspace == null || workspace.isBlank()) {
+            // 【为什么要有兜底】
+            // 非 surefire 环境（例如 IDE 直接运行单个测试类）拿不到父 pom 注入的属性。
+            // 此时退回工作目录 —— 隔离强度下降，但不会因缺属性而崩掉。
+            workspace = System.getProperty("user.dir", "default");
+        }
+        // 【为什么用 SHA-256 而不是 hashCode】
+        // hashCode 只有 32 位，理论上会碰撞；
+        // 两个工作区撞到同一个文件名会让彼此的凭据互相污染 ——
+        // 那正是本隔离要防止的失效模式，不能用一个可能碰撞的键去防它。
+        String digest = sha256Hex(workspace);
+        return REGISTRY_DIRECTORY.resolve(digest + ".txt");
+    }
+
+    /**
+     * 计算字符串的 SHA-256 十六进制摘要。
+     *
+     * @param value 待摘要的字符串
+     * @return 十六进制摘要
+     */
+    private static String sha256Hex(String value) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] bytes = digest.digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(bytes.length * 2);
+            for (byte b : bytes) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(b & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 摘要算法不可用", e);
+        }
     }
 
     /**
@@ -45,15 +113,16 @@ public final class ContractVerificationRegistry {
      */
     public static void markVerified(String portId, String implementationId) {
         synchronized (LOCK) {
+            java.nio.file.Path file = registryFile();
             try {
-                java.nio.file.Files.createDirectories(REGISTRY_FILE.getParent());
+                java.nio.file.Files.createDirectories(file.getParent());
                 java.nio.file.Files.writeString(
-                        REGISTRY_FILE,
+                        file,
                         portId + "=" + implementationId + System.lineSeparator(),
                         java.nio.file.StandardOpenOption.CREATE,
                         java.nio.file.StandardOpenOption.APPEND);
             } catch (java.io.IOException e) {
-                throw new IllegalStateException("契约验证登记失败: " + REGISTRY_FILE, e);
+                throw new IllegalStateException("契约验证登记失败: " + file, e);
             }
         }
     }
@@ -65,16 +134,17 @@ public final class ContractVerificationRegistry {
      */
     public static List<String> readLines() {
         synchronized (LOCK) {
-            if (!java.nio.file.Files.exists(REGISTRY_FILE)) {
+            java.nio.file.Path file = registryFile();
+            if (!java.nio.file.Files.exists(file)) {
                 return List.of();
             }
             try {
-                return java.nio.file.Files.readAllLines(REGISTRY_FILE).stream()
+                return java.nio.file.Files.readAllLines(file).stream()
                         .map(String::trim)
                         .filter(line -> !line.isEmpty())
                         .toList();
             } catch (java.io.IOException e) {
-                throw new IllegalStateException("契约验证记录读取失败: " + REGISTRY_FILE, e);
+                throw new IllegalStateException("契约验证记录读取失败: " + file, e);
             }
         }
     }
@@ -113,9 +183,9 @@ public final class ContractVerificationRegistry {
     public static void clear() {
         synchronized (LOCK) {
             try {
-                java.nio.file.Files.deleteIfExists(REGISTRY_FILE);
+                java.nio.file.Files.deleteIfExists(registryFile());
             } catch (java.io.IOException e) {
-                throw new IllegalStateException("契约验证记录清空失败: " + REGISTRY_FILE, e);
+                throw new IllegalStateException("契约验证记录清空失败: " + registryFile(), e);
             }
         }
     }

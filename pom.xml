@@ -337,6 +337,23 @@
                 （它们的 MaxAPIVersion 更高，不会拒绝更低的请求版本）。
               -->
               <api.version>${docker.api.version}</api.version>
+              <!--
+                契约验证登记文件的隔离键。
+                <b>为什么需要这个属性</b>：
+                契约验证登记文件用于把「哪个实现跑过了契约测试」传给生产装配期的门禁，
+                它必须满足两个方向的要求 ——
+                ① <b>同一构建内跨模块一致</b>：写入方在 adapter 模块、读取方在 core 模块，
+                两者必须落在<b>同一个文件</b>，否则门禁永远读到空登记（守卫被静默削弱）；
+                ② <b>不同工作区之间隔离</b>：并行开发的多个 git worktree 各自跑构建时，
+                不能把登记写进同一份文件 ——
+                否则一个分支已登记的实现会冒充另一个分支的验证凭据，
+                放行从未跑过的实现（正是这份登记要防的事）。
+                <b>为什么用反应堆根目录</b>：它对同一工作区的所有模块是同一个值（满足 ①），
+                而不同 worktree 的根目录不同（满足 ②）。
+                surefire 的默认工作目录是各模块的 basedir，
+                因此不能直接用 {@code user.dir} —— 它在每个模块里都不同。
+              -->
+              <agent.platform.workspace.id>${maven.multiModuleProjectDirectory}</agent.platform.workspace.id>
             </systemPropertyVariables>
           </configuration>
         </plugin>

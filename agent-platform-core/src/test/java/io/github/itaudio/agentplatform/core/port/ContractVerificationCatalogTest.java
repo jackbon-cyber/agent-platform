@@ -36,10 +36,50 @@ class ContractVerificationCatalogTest {
     /**
      * 契约测试登记文件的路径 —— 与 adapter 侧的登记器约定一致。
      *
+     * <p><b>为什么按工作区隔离而不是用全局固定名</b>：
+     * 同一台机器上并行开发的不同分支（git worktree）会把登记写进<b>同一份文件</b>，
+     * 于是一个分支的实现会被另一个分支的核对读到 ——
+     * 表现为「清单与实际登记不一致」这类<b>与被测行为无关</b>的失败。
+     * 更糟的是别的分支已登记的实现会<b>冒充</b>本分支的验证凭据，
+     * 让门禁放行本分支里从未跑过的实现。
+     *
+     * <p>隔离键取工作目录路径的 SHA-256：
+     * 不同工作区得到不同文件名，同一工作区的重复构建得到同一文件名
+     * （否则生产装配时门禁读不到测试写的凭据）。
+     *
      * @return 登记文件路径
      */
     private static Path registryFile() {
-        return Path.of(System.getProperty("java.io.tmpdir"), "agent-platform-contract-verified.txt");
+        Path directory = Path.of(System.getProperty("java.io.tmpdir"), "agent-platform-contract-verified");
+        String workspace = System.getProperty("agent.platform.workspace.id");
+        if (workspace == null || workspace.isBlank()) {
+            // 【为什么要有兜底】
+            // 非 surefire 环境（例如 IDE 直接运行单个测试类）拿不到父 pom 注入的属性。
+            // 此时退回工作目录 —— 隔离强度下降，但不会因缺属性而崩掉。
+            workspace = System.getProperty("user.dir", "default");
+        }
+        return directory.resolve(sha256Hex(workspace) + ".txt");
+    }
+
+    /**
+     * 计算字符串的 SHA-256 十六进制摘要。
+     *
+     * @param value 待摘要的字符串
+     * @return 十六进制摘要
+     */
+    private static String sha256Hex(String value) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] bytes = digest.digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(bytes.length * 2);
+            for (byte b : bytes) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(b & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 摘要算法不可用", e);
+        }
     }
 
     /**

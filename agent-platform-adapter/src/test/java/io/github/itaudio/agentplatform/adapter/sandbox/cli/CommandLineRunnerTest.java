@@ -33,11 +33,34 @@ class CommandLineRunnerTest {
     /** 大 stderr 输出的字节数 —— 必须远超管道缓冲区（Linux 约 64KB）。 */
     private static final int LARGE_STDERR_BYTES = 256 * 1024;
 
-    /** 整体超时（秒）—— 死锁时会先触发，测试失败而非挂死。 */
-    private static final int OVERALL_TIMEOUT_SECONDS = 30;
+    /**
+     * 读取输出的等待上限（秒）。
+     *
+     * <p><b>为什么给得宽</b>：本用例要判定的不是「跑得快」，而是<b>有没有死锁</b> ——
+     * 死锁的表现是<b>永不返回</b>，而不是「慢」。而这里每次都要<b>拉起一个 JVM 子进程</b>
+     * （{@code java -cp ...}），在 CI 上还要与容器集成测试（Docker / Kafka / RocketMQ）
+     * <b>并行抢资源</b> —— 子进程启动本身可能耗时数十秒。
+     * 上限若定得太紧，<b>健康的一次运行也会被判成死锁</b>：这类「偶发失败」比真缺陷更难查 ——
+     * 它会把与死锁毫无关系的负载波动，伪装成「并发实现有问题」。
+     * 因此这里取一个<b>宽到足以容纳最坏负载、窄到足以在真死锁时收敛</b>的值。
+     */
+    private static final int READ_TIMEOUT_SECONDS = 120;
 
-    /** 读取输出的等待上限（秒）。 */
-    private static final int READ_TIMEOUT_SECONDS = 20;
+    /**
+     * 整体超时（秒）—— 须<b>大于</b> {@link #READ_TIMEOUT_SECONDS}，
+     * 让「子进程迟迟不返回」由内层的读取上限判定，而不是由外层的兜底上限抢先触发。
+     */
+    private static final int OVERALL_TIMEOUT_SECONDS = 180;
+
+    /**
+     * 调用器超时之后额外留给它收尾的宽限（秒）。
+     *
+     * <p><b>为什么需要宽限</b>：调用器在超时时还要<b>终止子进程并组装结果</b>，
+     * 这需要时间。若外层的等待窗口与调用器自身的超时<b>完全相等</b>，
+     * 外层会在调用器收尾完成前抢先判定「死锁」—— 把一次<b>正常的超时返回</b>
+     * 误报成死锁。外层必须比内层<b>宽</b>，宽限部分即为「内层已超时、外层仍在等收尾」这段。
+     */
+    private static final int GRACE_SECONDS = 15;
 
     /**
      * 构造一条向 stderr 写大量输出的命令。
@@ -233,12 +256,17 @@ class CommandLineRunnerTest {
         }, "command-line-runner-test");
         worker.setDaemon(true);
         worker.start();
-        worker.join(TimeUnit.SECONDS.toMillis(READ_TIMEOUT_SECONDS));
+        // 等待窗口须比「调用器自身的超时」更宽 ——
+        // 否则外层会先于内层的超时处理判定失败，把「调用器按契约超时返回」
+        // 误报成「死锁」。内层超时会让调用器自行收尾（终止进程并返回超时结果），
+        // 那正是本用例想验证的正常路径之一。
+        worker.join(TimeUnit.SECONDS.toMillis(READ_TIMEOUT_SECONDS)
+                + TimeUnit.SECONDS.toMillis(GRACE_SECONDS));
         if (worker.isAlive()) {
             // 死锁 —— 中断并让测试失败，而不是让整个构建卡住。
             worker.interrupt();
             throw new AssertionError(
-                    "命令执行在 " + READ_TIMEOUT_SECONDS + " 秒内未返回 —— "
+                    "命令执行在 " + (READ_TIMEOUT_SECONDS + GRACE_SECONDS) + " 秒内未返回 —— "
                             + "父进程与子进程在 stdout/stderr 上互相等待（死锁）");
         }
         if (failure[0] != null) {

@@ -38,6 +38,19 @@ import org.junit.jupiter.api.Test;
 class ConfigWizardPageContractTest {
 
     /**
+     * 配置向导页面在仓库内的相对路径末段。
+     *
+     * <p><b>为什么常量化</b>：该文件名同时出现在「查找」与「失败诊断」两处，
+     * 改名时必须同步修改 —— 写成常量后漏改会在编译期暴露。
+     */
+    private static final String WIZARD_PAGE_NAME = "脚手架配置向导.html";
+
+    /**
+     * 配置向导页面在仓库内的相对目录。
+     */
+    private static final String WIZARD_PAGE_DIRECTORY = "docs/agent-platform";
+
+    /**
      * 定位配置向导页面的源码。
      *
      * <p><b>为什么向上查找而不是写死相对路径</b>：
@@ -45,23 +58,55 @@ class ConfigWizardPageContractTest {
      * 中间隔了几层。写死深度会在模块结构变动时静默失效。
      * 向上逐级查找，找到即止；找不到时报出**已查找的位置**以便诊断。
      *
+     * <p><b>为什么查找范围必须止于仓库根目录</b>：
+     * 向上查找一旦越过仓库根，就会跑到<b>仓库之外</b>的目录里 —— 那里可能
+     * 恰好存在一个<b>同名</b>文件，于是本守护会去校验<b>谁也拿不到、也改不到</b>的
+     * 副本：本地全绿、克隆即红，且这份「绿」并不代表真实产物被校验过。
+     * 因此这里<b>先定位仓库根目录</b>（含 {@code .git} 的那层），查找<b>不越过</b>它，
+     * 使「页面不在仓库内」这种缺失<b>立刻显式失败</b>，而不是被上层目录悄悄顶替。
+     *
      * @return 页面源码
      * @throws IOException 找不到页面时抛出
      */
     private static String readWizardPage() throws IOException {
         Path current = Path.of("").toAbsolutePath();
+        Path repositoryRoot = findRepositoryRoot(current);
         List<Path> searched = new ArrayList<>();
         while (current != null) {
-            Path candidate = current.resolve("docs")
-                    .resolve("agent-platform")
-                    .resolve("脚手架配置向导.html");
+            Path candidate = current.resolve(WIZARD_PAGE_DIRECTORY)
+                    .resolve(WIZARD_PAGE_NAME);
             searched.add(candidate);
             if (Files.isRegularFile(candidate)) {
                 return Files.readString(candidate, StandardCharsets.UTF_8);
             }
+            if (repositoryRoot != null && current.equals(repositoryRoot)) {
+                break;
+            }
             current = current.getParent();
         }
-        throw new IOException("未找到配置向导页面，已查找: " + searched);
+        throw new IOException("未找到配置向导页面，已查找: " + searched
+                + "（查找范围止于仓库根目录: " + repositoryRoot + "）");
+    }
+
+    /**
+     * 从给定目录逐级向上定位仓库根目录。
+     *
+     * <p><b>为什么以 {@code .git} 作为标志</b>：它是仓库唯一的通用标志 ——
+     * 无论主干检出还是 worktree（此时 {@code .git} 是<b>文件</b>而非目录）都能识别；
+     * 而用某个模块名或某个文件做标志都会在目录结构变动时失效。
+     *
+     * @param start 起始目录
+     * @return 仓库根目录；未找到时返回 {@code null}
+     */
+    private static Path findRepositoryRoot(Path start) {
+        Path current = start;
+        while (current != null) {
+            if (Files.exists(current.resolve(".git"))) {
+                return current;
+            }
+            current = current.getParent();
+        }
+        return null;
     }
 
     /**

@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智能体平台脚手架 · 配置向导</title>
+<style>
+  :root{
+    --bg:#0f1117; --panel:#171a23; --panel2:#1e222d; --line:#2a2f3d;
+    --txt:#e6e9f0; --dim:#8b93a7; --acc:#4da3ff; --acc2:#7c5cff;
+    --ok:#2ecc71; --warn:#f39c12; --err:#e74c3c; --pink:#ff5c8a; --cyan:#2dd4bf;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);font-family:"Segoe UI","Microsoft YaHei",-apple-system,sans-serif;line-height:1.6;padding-bottom:60px}
+  header{padding:22px 30px;background:linear-gradient(135deg,#1a1f2e 0%,#151822 100%);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:100}
+  h1{font-size:21px;font-weight:600;letter-spacing:.5px}
+  h1 span{color:var(--acc)}
+  .sub{color:var(--dim);font-size:13px;margin-top:5px}
+  .wrap{max-width:1180px;margin:0 auto;padding:26px 30px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin-bottom:18px}
+  .card h3{font-size:15px;margin-bottom:4px;display:flex;align-items:center;gap:8px}
+  .card .desc{color:var(--dim);font-size:12.5px;margin-bottom:16px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+  @media(max-width:900px){.grid,.grid3{grid-template-columns:1fr}}
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:12.5px;color:var(--dim);margin-bottom:5px}
+  .field label b{color:var(--txt);font-weight:600}
+  .field .hint{font-size:11.5px;color:#6b7386;margin-top:4px}
+  input[type=text],input[type=password],select,textarea{
+    width:100%;background:#0c0e14;border:1px solid var(--line);border-radius:6px;
+    color:var(--txt);padding:8px 11px;font-size:13px;font-family:"Cascadia Code",Consolas,monospace;
+    outline:none;transition:border-color .15s
+  }
+  input:focus,select:focus,textarea:focus{border-color:var(--acc)}
+  input.bad{border-color:var(--err)}
+  input.good{border-color:var(--ok)}
+  textarea{min-height:150px;resize:vertical;font-size:12px;line-height:1.55}
+  select{cursor:pointer}
+  .err-msg{color:var(--err);font-size:11.5px;margin-top:4px;display:none}
+  .err-msg.show{display:block}
+  .ok-msg{color:var(--ok);font-size:11.5px;margin-top:4px;display:none}
+  .ok-msg.show{display:block}
+  .btn{
+    display:inline-flex;align-items:center;gap:7px;background:var(--acc);color:#0f1117;border:none;
+    border-radius:7px;padding:9px 18px;font-size:13.5px;font-weight:600;cursor:pointer;
+    font-family:inherit;transition:filter .15s
+  }
+  .btn:hover{filter:brightness(1.12)}
+  .btn.sec{background:transparent;color:var(--acc);border:1px solid var(--line)}
+  .btn.sec:hover{background:var(--panel2)}
+  .btn.grn{background:var(--ok)}
+  .btnrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+  .note{background:rgba(243,156,18,.08);border-left:3px solid var(--warn);padding:11px 14px;border-radius:0 6px 6px 0;font-size:13px;color:#f0d9b0;margin:14px 0}
+  .ok{background:rgba(46,204,113,.08);border-left:3px solid var(--ok);padding:11px 14px;border-radius:0 6px 6px 0;font-size:13px;color:#b8e6c8;margin:14px 0}
+  .info{background:rgba(77,163,255,.08);border-left:3px solid var(--acc);padding:11px 14px;border-radius:0 6px 6px 0;font-size:13px;color:#c3daf5;margin:14px 0}
+  code{background:#0c0e14;padding:1.5px 6px;border-radius:4px;font-family:"Cascadia Code",Consolas,monospace;font-size:12px;color:var(--cyan)}
+  pre{background:#0c0e14;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-family:"Cascadia Code",Consolas,monospace;font-size:12px;color:var(--cyan);line-height:1.6}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th{text-align:left;color:var(--dim);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);font-size:12px;white-space:nowrap}
+  td{padding:7px 10px;border-bottom:1px solid #21252f;vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  .tag{display:inline-block;padding:1px 7px;border-radius:4px;font-size:11px;font-weight:600;white-space:nowrap}
+  .t-req{background:rgba(231,76,60,.15);color:#ff8a80}
+  .t-opt{background:rgba(46,204,113,.15);color:#7ee2a8}
+  .t-pre{background:rgba(77,163,255,.15);color:var(--acc)}
+  .step{counter-reset:s;list-style:none;padding:0}
+  .step li{counter-increment:s;position:relative;padding-left:34px;margin-bottom:12px;font-size:13.5px}
+  .step li::before{
+    content:counter(s);position:absolute;left:0;top:1px;width:22px;height:22px;border-radius:50%;
+    background:var(--acc);color:#0f1117;font-size:12px;font-weight:700;
+    display:flex;align-items:center;justify-content:center
+  }
+  .step li b{color:var(--txt)}
+  .step li span{color:var(--dim);display:block;font-size:12.5px;margin-top:2px}
+  .gen-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:12px;flex-wrap:wrap}
+  .gen-hd h4{font-size:14px;color:var(--acc);font-weight:700}
+  .toast{
+    position:fixed;bottom:24px;right:24px;background:var(--panel2);border:1px solid var(--line);
+    border-left:3px solid var(--ok);border-radius:8px;padding:12px 18px;font-size:13px;
+    box-shadow:0 8px 28px rgba(0,0,0,.45);opacity:0;transform:translateY(12px);
+    transition:all .25s;pointer-events:none;z-index:200;max-width:380px
+  }
+  .toast.show{opacity:1;transform:translateY(0)}
+  .toast.err{border-left-color:var(--err)}
+  .preview{background:#0c0e14;border:1px solid var(--line);border-radius:8px;padding:14px 16px;font-family:"Cascadia Code",Consolas,monospace;font-size:12px;color:var(--cyan);white-space:pre;overflow-x:auto;max-height:420px;line-height:1.55}
+  .cap-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .cap{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 11px;font-size:12.5px;cursor:pointer;user-select:none;transition:all .15s}
+  .cap:hover{border-color:var(--acc)}
+  .cap.on{background:rgba(77,163,255,.14);border-color:var(--acc);color:var(--acc)}
+  .cap .dot{width:7px;height:7px;border-radius:50%;background:#3d4353}
+  .cap.on .dot{background:var(--acc)}
+  .cap .st{font-size:10.5px;color:var(--dim)}
+  .cap.on .st{color:var(--acc2)}
+  .sect-title{font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:var(--dim);margin:0 0 12px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>智能体平台脚手架 · <span>配置向导</span></h1>
+  <div class="sub">AgentScope Java 2.0.4 · JDK 21 · Spring Boot 3.x ｜ 生成坐标 / Nexus / 平台配置 ｜ 2026-11-10</div>
+</header>
+
+<div class="wrap">
+
+  <div class="card">
+    <h3>使用说明</h3>
+    <div class="desc">填写下方组织与平台信息，页面实时校验并生成 <code>agent-platform-config.json</code>。该文件被 Maven Archetype 与 <code>agent-maven-plugin</code> 共同读取，决定脚手架生成物的坐标、Nexus 推送目标与平台地址。所有字段均可自行修改，保存后放入脚手架工程根目录即可。</div>
+    <div class="info">
+      <b>推荐流程</b>：① 填写配置 → ② 下载 JSON → ③ 放入脚手架根目录 → ④ 执行 Archetype 生成智能体工程 → ⑤ 在工程内执行 <code>mvn agent:package agent:deploy</code> 发布到平台。
+    </div>
+  </div>
+
+  <div class="card">
+    <h3><span class="dot" style="background:var(--acc)"></span>① 组织信息</h3>
+    <div class="desc">决定 Maven groupId 与包名前缀。</div>
+    <div class="grid">
+      <div class="field">
+        <label><b>组织全称</b> <span class="tag t-req">必填</span></label>
+        <input type="text" id="orgName" value="边检科技" placeholder="如：边检科技 / 某集团信息中心">
+        <div class="hint">用于展示与脚手架欢迎语，不影响坐标</div>
+        <div class="err-msg" id="err-orgName"></div>
+      </div>
+      <div class="field">
+        <label><b>组织简称</b> <span class="tag t-req">必填</span></label>
+        <input type="text" id="orgShort" value="bj" placeholder="如：bj / sxt">
+        <div class="hint">2-6 位小写字母或数字，用于坐标前缀</div>
+        <div class="err-msg" id="err-orgShort"></div>
+      </div>
+      <div class="field">
+        <label><b>反向域名</b> <span class="tag t-req">必填</span></label>
+        <input type="text" id="orgDomain" value="com.company" placeholder="如：com.company / com.example.border">
+        <div class="hint">坐标与 Java 包名的根段</div>
+        <div class="err-msg" id="err-orgDomain"></div>
+      </div>
+      <div class="field">
+        <label><b>顶层产品标识</b> <span class="tag t-opt">可选</span></label>
+        <input type="text" id="orgProduct" value="agent" placeholder="如：agent / aip">
+        <div class="hint">坐标中的产品段，如 <code>com.company.agent</code></div>
+        <div class="err-msg" id="err-orgProduct"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3><span class="dot" style="background:var(--cyan)"></span>② 制品坐标</h3>
+    <div class="desc">脚手架本体与生成的智能体包共用此坐标根。</div>
+    <div class="grid">
+      <div class="field">
+        <label><b>groupId</b> <span class="tag t-pre">自动生成</span></label>
+        <input type="text" id="groupId" readonly>
+        <div class="hint">由组织信息推导，可直接编辑</div>
+      </div>
+      <div class="field">
+        <label><b>脚手架 artifactId 前缀</b> <span class="tag t-req">必填</span></label>
+        <input type="text" id="artifactPrefix" value="agent-platform" placeholder="agent-platform">
+        <div class="err-msg" id="err-artifactPrefix"></div>
+      </div>
+      <div class="field">
+        <label><b>初始版本</b> <span class="tag t-req">必填</span></label>
+        <input type="text" id="baseVersion" value="1.0.0-SNAPSHOT">
+        <div class="err-msg" id="err-baseVersion"></div>
+      </div>
+      <div class="field">
+        <label><b>Java 包根</b> <span class="tag t-pre">自动生成</span></label>
+        <input type="text" id="packageRoot" readonly>
+        <div class="hint">Archetype 生成工程的默认包名根</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3><span class="dot" style="background:var(--acc2)"></span>③ Nexus 制品仓库</h3>
+    <div class="desc">用于 <code>agent:deploy</code> 推送 agent 制品包。</div>
+    <div class="grid">
+      <div class="field">
+        <label><b>Release 仓库地址</b> <span class="tag t-req">必填</span></label>
+        <input type="text" id="nexusRelease" value="https://nexus.internal/repository/maven-releases/">
+        <div class="err-msg" id="err-nexusRelease"></div>
+      </div>
+      <div class="field">
+        <label><b>Snapshot 仓库地址</b> <span class="tag t-req">必填</span></label>
+        <input type="text" id="nexusSnapshot" value="https://nexus.internal/repository/maven-snapshots/">
+        <div class="err-msg" id="err-nexusSnapshot"></div>
+      </div>
+      <div class="field">
+        <label><b>settings.xml serverId</b> <span class="tag t-req">必填</span></label>
+        <input type="text" id="nexusServerId" value="nexus-internal">
+        <div class="hint">凭据写在 ~/.m2/settings.xml，本页不存储</div>
+        <div class="err-msg" id="err-nexusServerId"></div>
+      </div>
+      <div class="field">
+        <label><b>是否启用 deploy 到 Nexus</b></label>
+        <select id="nexusEnabled">
+          <option value="true">启用（agent:deploy 推送制品）</option>
+          <option value="false">暂不启用（仅本地 install）</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3><span class="dot" style="background:var(--pink)"></span>④ 智能体平台</h3>
+    <div class="desc">用于 <code>agent:deploy</code> 注册智能体与运行时回调。</div>
+    <div class="grid">
+      <div class="field">
+        <label><b>平台地址</b> <span class="tag t-req">必填</span></label>
+        <input type="text" id="platformUrl" value="https://agent-platform.internal">
+        <div class="err-msg" id="err-platformUrl"></div>
+      </div>
+      <div class="field">
+        <label><b>默认模型</b> <span class="tag t-req">必填</span></label>
+        <input type="text" id="defaultModel" value="qwen3-max">
+        <div class="hint">对应 ModelRegistry 中的模型 ID</div>
+        <div class="err-msg" id="err-defaultModel"></div>
+      </div>
+      <div class="field">
+        <label><b>默认租户</b> <span class="tag t-opt">可选</span></label>
+        <input type="text" id="defaultTenant" value="default">
+        <div class="hint">单租户阶段使用，多租户扩展后由请求上下文注入</div>
+      </div>
+      <div class="field">
+        <label><b>平台鉴权 Token（环境变量名）</b></label>
+        <input type="text" id="platformTokenEnv" value="AGENT_PLATFORM_TOKEN">
+        <div class="hint">只写环境变量名，不写 Token 值</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3><span class="dot" style="background:var(--warn)"></span>⑤ 可观测性</h3>
+    <div class="desc">AgentScope 的 OtelTracingMiddleware 已产出框架层 span，此处配置 Collector 落点。</div>
+    <div class="grid3">
+      <div class="field">
+        <label><b>OTLP Endpoint</b> <span class="tag t-req">必填</span></label>
+        <input type="text" id="otelEndpoint" value="http://otel-collector:4317">
+        <div class="err-msg" id="err-otelEndpoint"></div>
+      </div>
+      <div class="field">
+        <label><b>服务名</b> <span class="tag t-req">必填</span></label>
+        <input type="text" id="otelService" value="agent-platform">
+        <div class="err-msg" id="err-otelService"></div>
+      </div>
+      <div class="field">
+        <label><b>链路采样率</b></label>
+        <select id="otelSample">
+          <option value="1.0">1.0（全采）</option>
+          <option value="0.5">0.5</option>
+          <option value="0.1">0.1</option>
+          <option value="0">0（仅错误）</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3><span class="dot" style="background:var(--ok)"></span>⑥ 默认启用的能力</h3>
+    <div class="desc">
+      勾选的能力会写入新生成工程的 <code>agent.yaml</code> 模板。能力是加法 —— 未勾选的能力保持关闭，运行时开销只包含已启用部分。
+      <span class="tag t-pre">后置</span> 标记的能力计划在 P4 阶段交付。
+    </div>
+    <div class="cap-list" id="capList"></div>
+  </div>
+
+  <div class="card">
+    <div class="gen-hd">
+      <h4>生成结果预览</h4>
+      <div class="btnrow">
+        <button class="btn" onclick="downloadJson()">⬇ 下载 config.json</button>
+        <button class="btn sec" onclick="copyJson()">复制 JSON</button>
+        <button class="btn sec" onclick="copyArchetype()">复制 Archetype 命令</button>
+        <button class="btn grn" onclick="downloadAll()">下载配置 + 命令</button>
+      </div>
+    </div>
+    <div class="preview" id="preview"></div>
+    <div id="cmdBox" style="margin-top:14px"></div>
+  </div>
+
+  <div class="card">
+    <h3>落地步骤</h3>
+    <ol class="step">
+      <li><b>下载配置文件</b><span>得到 <code>agent-platform-config.json</code>，放入脚手架工程根目录</span></li>
+      <li><b>初始化脚手架工程</b><span>用本页坐标替换脚手架 pom 中的 groupId/artifactId/version</span></li>
+      <li><b>生成智能体工程</b><span>执行预览区的 Archetype 命令，产出带 <code>agent.yaml</code> 与工具类骨架的 Spring Boot 工程</span></li>
+      <li><b>编写智能体</b><span>编辑 <code>agent.yaml</code> 配置能力，实现业务工具类</span></li>
+      <li><b>打包发布</b><span><code>mvn agent:validate agent:package agent:deploy</code> → 推送 Nexus 并注册到平台</span></li>
+    </ol>
+    <div class="note">
+      <b>凭据提示</b>：Nexus 与平台的密钥不写入本文件。插件运行时读取 <code>~/.m2/settings.xml</code> 的 server 配置与 <code>AGENT_PLATFORM_TOKEN</code> 环境变量，避免凭据进入代码仓库。
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const CAPS = [
+  {id:'memory.shortterm',   name:'短期记忆',   st:'原生',   desc:'当前会话对话缓冲 (AgentState.context)'},
+  {id:'memory.working',     name:'工作记忆',   st:'原生+补', desc:'当前任务中间状态与计划'},
+  {id:'memory.longterm',    name:'长期记忆',   st:'自建',   desc:'跨会话语义事实与用户画像 (PG+pgvector)'},
+  {id:'memory.episodic',    name:'情景记忆',   st:'需适配', desc:'过往任务经历与做法 (mem0/reme)'},
+  {id:'rag.generic',        name:'通用 RAG',   st:'原生',   desc:'文档知识库检索 (bailian/dify/ragflow)'},
+  {id:'rag.ontology',       name:'本体 RAG',   st:'后置',   desc:'与 ontology-core 语义打通'},
+  {id:'sandbox',            name:'沙箱',       st:'原生',   desc:'隔离执行环境 (docker/k8s/e2b)'},
+  {id:'skills',             name:'技能',       st:'原生',   desc:'Skill 仓库与自动策展'},
+  {id:'mcp.client',         name:'MCP 客户端', st:'原生',   desc:'消费外部 MCP 工具'},
+  {id:'mcp.server',         name:'MCP 服务端', st:'自建',   desc:'业务系统对外暴露领域工具'},
+  {id:'tracing',            name:'链路追踪',   st:'原生',   desc:'OTel + GenAI 语义约定'},
+  {id:'multiagent',         name:'多智能体',   st:'原生',   desc:'子智能体编排与 A2A'},
+  {id:'permission',         name:'权限管控',   st:'原生',   desc:'deny>ask>tool>allow>bypass'},
+  {id:'toolsearch',         name:'工具检索',   st:'原生',   desc:'工具过多时按需检索降 token'}
+];
+const DEFAULT_ON = ['memory.shortterm','memory.working','rag.generic','sandbox','skills','mcp.client','tracing','permission'];
+
+const F = {
+  orgName:'orgName', orgShort:'orgShort', orgDomain:'orgDomain', orgProduct:'orgProduct',
+  groupId:'groupId', artifactPrefix:'artifactPrefix', baseVersion:'baseVersion', packageRoot:'packageRoot',
+  nexusRelease:'nexusRelease', nexusSnapshot:'nexusSnapshot', nexusServerId:'nexusServerId', nexusEnabled:'nexusEnabled',
+  platformUrl:'platformUrl', defaultModel:'defaultModel', defaultTenant:'defaultTenant', platformTokenEnv:'platformTokenEnv',
+  otelEndpoint:'otelEndpoint', otelService:'otelService', otelSample:'otelSample'
+};
+const REQUIRED = ['orgName','orgShort','orgDomain','artifactPrefix','baseVersion',
+  'nexusRelease','nexusSnapshot','nexusServerId','platformUrl','defaultModel','otelEndpoint','otelService'];
+
+const on = new Set(DEFAULT_ON);
+let touched = new Set();
+
+function $(id){ return document.getElementById(id); }
+
+function validateField(id){
+  const el = $(id);
+  const errEl = $('err-'+id);
+  if(!errEl) return true;
+  let msg = '';
+  const v = (el.value||'').trim();
+  if(REQUIRED.includes(id) && !v){ msg = '此项必填'; }
+  else if(id==='orgShort' && v && !/^[a-z0-9]{2,6}$/.test(v)) msg = '需为 2-6 位小写字母或数字';
+  else if(id==='orgDomain' && v && !/^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/.test(v)) msg = '格式应为 com.company 或 com.example.border';
+  else if(id==='orgProduct' && v && !/^[a-z][a-z0-9]*$/.test(v)) msg = '需为小写字母开头的标识符';
+  else if(id==='artifactPrefix' && v && !/^[a-z][a-z0-9\-]*$/.test(v)) msg = '需为小写字母开头，可含数字与连字符';
+  else if(id==='baseVersion' && v && !/^\d+\.\d+\.\d+(-[A-Za-z0-9.]+)?$/.test(v)) msg = '格式应为 1.0.0 或 1.0.0-SNAPSHOT';
+  else if((id==='nexusRelease'||id==='nexusSnapshot'||id==='platformUrl'||id==='otelEndpoint') && v && !/^https?:\/\/.+/.test(v)) msg = '需以 http:// 或 https:// 开头';
+  else if(id==='nexusServerId' && v && !/^[A-Za-z0-9._-]+$/.test(v)) msg = '仅允许字母数字点下划线连字符';
+  else if(id==='defaultModel' && v && !/^[A-Za-z0-9._/-]+$/.test(v)) msg = '模型 ID 仅允许字母数字与 . _ / -';
+  else if(id==='defaultTenant' && v && !/^[A-Za-z0-9_-]+$/.test(v)) msg = '租户标识仅允许字母数字下划线连字符';
+
+  if(msg){
+    el.classList.add('bad'); el.classList.remove('good');
+    errEl.textContent = msg; errEl.classList.add('show');
+    return false;
+  }
+  el.classList.remove('bad');
+  if(touched.has(id)) el.classList.add('good');
+  errEl.classList.remove('show');
+  return true;
+}
+
+function validateAll(){
+  let ok = true;
+  REQUIRED.forEach(id => { if(!validateField(id)) ok = false; });
+  ['orgProduct','defaultTenant','platformTokenEnv','groupId'].forEach(id => validateField(id));
+  return ok;
+}
+
+function deriveGroupId(){
+  const dom = ($('orgDomain').value||'').trim().replace(/\.+$/,'');
+  const sh = ($('orgShort').value||'').trim();
+  const pr = ($('orgProduct').value||'').trim();
+  const parts = [dom];
+  if(sh) parts.push(sh);
+  if(pr) parts.push(pr);
+  return parts.join('.');
+}
+
+function derivePackageRoot(){
+  const g = deriveGroupId();
+  return g ? g.replace(/\./g,'.') + '' : '';
+}
+
+function buildConfig(){
+  const g = deriveGroupId();
+  return {
+    organization: {
+      name: ($('orgName').value||'').trim(),
+      shortName: ($('orgShort').value||'').trim(),
+      domain: ($('orgDomain').value||'').trim(),
+      product: ($('orgProduct').value||'').trim() || 'agent'
+    },
+    coordinates: {
+      groupId: g,
+      artifactIdPrefix: ($('artifactPrefix').value||'').trim(),
+      version: ($('baseVersion').value||'').trim(),
+      packageRoot: g
+    },
+    nexus: {
+      enabled: $('nexusEnabled').value === 'true',
+      url: ($('nexusRelease').value||'').trim(),
+      snapshotUrl: ($('nexusSnapshot').value||'').trim(),
+      serverId: ($('nexusServerId').value||'').trim()
+    },
+    platform: {
+      baseUrl: ($('platformUrl').value||'').trim(),
+      defaultModel: ($('defaultModel').value||'').trim(),
+      defaultTenant: ($('defaultTenant').value||'').trim() || 'default',
+      tokenEnv: ($('platformTokenEnv').value||'').trim() || 'AGENT_PLATFORM_TOKEN'
+    },
+    observability: {
+      otlpEndpoint: ($('otelEndpoint').value||'').trim(),
+      serviceName: ($('otelService').value||'').trim(),
+      sampleRatio: parseFloat($('otelSample').value)
+    },
+    capabilities: CAPS.filter(c=>on.has(c.id)).map(c=>c.id)
+  };
+}
+
+function archetypeCmd(){
+  const c = buildConfig();
+  const art = c.coordinates.artifactIdPrefix + '-archetype';
+  const g = c.coordinates.groupId;
+  return [
+    '# 1) 生成智能体工程',
+    `mvn archetype:generate \\`,
+    `  -DarchetypeGroupId=${g} \\`,
+    `  -DarchetypeArtifactId=${art} \\`,
+    `  -DarchetypeVersion=${c.coordinates.version} \\`,
+    `  -DagentName=your-agent \\`,
+    `  -DpackageName=${g}.youraction \\`,
+    `  -DdefaultModel=${c.platform.defaultModel}`,
+    '',
+    '# 2) 在生成的工程内打包并发布',
+    'mvn agent:validate agent:package agent:deploy',
+    '',
+    '# 3) 若需推送到 Nexus（凭据在 ~/.m2/settings.xml 的 ' + c.nexus.serverId + '）',
+    'mvn deploy -DaltDeploymentRepository=' + c.nexus.serverId + '::default::' + c.nexus.url
+  ].join('\n');
+}
+
+function render(){
+  const g = deriveGroupId();
+  const gi = $('groupId'); const pr = $('packageRoot');
+  if(document.activeElement !== gi) gi.value = g;
+  if(document.activeElement !== pr) pr.value = g;
+  $('preview').textContent = JSON.stringify(buildConfig(), null, 2);
+  $('cmdBox').innerHTML = '<div class="gen-hd"><h4>Archetype / 发布命令</h4></div><pre>' + escapeHtml(archetypeCmd()) + '</pre>';
+}
+
+function escapeHtml(s){
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function toast(msg, isErr){
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (isErr ? ' err' : '');
+  clearTimeout(t._h);
+  t._h = setTimeout(()=>{ t.className = 'toast'; }, 2600);
+}
+
+function renderCaps(){
+  $('capList').innerHTML = CAPS.map(c=>{
+    const cls = on.has(c.id) ? 'cap on' : 'cap';
+    const st = c.st === '原生' ? '框架原生' : (c.st === '后置' ? 'P4 交付' : c.st);
+    return `<span class="${cls}" data-id="${c.id}" title="${escapeHtml(c.desc)}"><span class="dot"></span>${c.name}<span class="st">${st}</span></span>`;
+  }).join('');
+  $('capList').querySelectorAll('.cap').forEach(el=>{
+    el.onclick = ()=>{
+      const id = el.dataset.id;
+      if(on.has(id)) on.delete(id); else on.add(id);
+      renderCaps(); render();
+    };
+  });
+}
+
+function download(name, content, type){
+  const blob = new Blob([content], {type: type||'application/octet-stream'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+}
+
+function downloadJson(){
+  if(!validateAll()){ toast('配置校验未通过，请检查标红字段', true); return; }
+  download('agent-platform-config.json', JSON.stringify(buildConfig(), null, 2), 'application/json');
+  toast('已下载 agent-platform-config.json');
+}
+
+function copyJson(){
+  if(!validateAll()){ toast('配置校验未通过，请检查标红字段', true); return; }
+  const txt = JSON.stringify(buildConfig(), null, 2);
+  navigator.clipboard.writeText(txt).then(()=>toast('JSON 已复制到剪贴板')).catch(()=>toast('复制失败，请手动选择', true));
+}
+
+function copyArchetype(){
+  if(!validateAll()){ toast('配置校验未通过，请检查标红字段', true); return; }
+  navigator.clipboard.writeText(archetypeCmd()).then(()=>toast('命令已复制到剪贴板')).catch(()=>toast('复制失败，请手动选择', true));
+}
+
+function downloadAll(){
+  if(!validateAll()){ toast('配置校验未通过，请检查标红字段', true); return; }
+  download('agent-platform-config.json', JSON.stringify(buildConfig(), null, 2), 'application/json');
+  setTimeout(()=>{
+    download('archetype-command.sh', '#!/usr/bin/env bash\nset -e\n\n' + archetypeCmd() + '\n', 'text/x-sh');
+    toast('已下载配置文件与命令脚本');
+  }, 300);
+}
+
+Object.keys(F).forEach(id=>{
+  const el = $(id);
+  if(!el) return;
+  el.addEventListener('input', ()=>{ touched.add(id); validateField(id); render(); });
+  el.addEventListener('change', ()=>{ touched.add(id); validateField(id); render(); });
+  el.addEventListener('blur', ()=>{ touched.add(id); validateField(id); render(); });
+});
+
+renderCaps();
+render();
+</script>
+</body>
+</html>

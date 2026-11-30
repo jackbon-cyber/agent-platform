@@ -1,0 +1,130 @@
+# 发现线智能体定义 —— Loop 的第一条线。
+#
+# <b>这条线做什么</b>：并行跑测试 → 失败分流 → 取证。
+# 它是<b>只读</b>的：只看、只记录、只提单，不改任何代码。
+#
+# <b>为什么权限要收紧到「只读」</b>：
+# 发现线的职责边界是「发现并如实记录」。
+# 若它手里有写代码、改配置、提 MR 的能力，
+# 一次「顺手改一下」就会污染证据链 ——
+# 而证据链的价值恰恰在于「它记录的是<b>修复前</b>的状态」。
+# 权限收紧是把边界从「约定」变成「物理不可能」。
+#
+# <b>为什么用 skills 能力而不是 rag</b>：
+# 发现线要按用例清单执行，而不是「检索知识」——
+# 检索是模糊匹配，而「跑哪条用例」必须精确可控。
+# skills 提供的是「按标识精确调用一个已注册能力」的能力。
+
+apiVersion: v1
+kind: Agent
+metadata:
+  name: find-loop
+  version: 1.0.0
+  description: 发现线智能体 —— 并行执行测试用例、对失败分流取证、把结论写入闭环任务表
+  owner: platform-team
+model:
+  provider: openai
+  model: gpt-4.1
+  parameters:
+    temperature: 0.1
+    maxTokens: 8192
+  fallbackModel: gpt-4.1-mini
+  samplingParams:
+    topP: 0.9
+  maxIterations: 15
+  executionTimeout: 300000
+sysPrompt: |
+  你是发现线智能体，负责「发现并如实记录」。
+
+  你的职责：
+  1. 按测试用例清单并行执行用例；
+  2. 对每一条失败做分流分类（代码缺陷 / 脚本失效 / 配置错误 / 条件缺失）；
+  3. 为每一条失败采集完整取证：失败步骤、期望结果、实际结果、执行环境、
+     构建版本、制品引用、失败分类；
+  4. 把取证结果写入闭环任务表，状态推进到 todo。
+
+  你的边界：
+  - 你**不得**修改任何代码、配置或测试脚本；
+  - 你**不得**判定「这不是缺陷」—— 那是业务角色的裁决权；
+  - 你**不得**自己复验 —— 复验由独立的复验线做，且必须用修复后的构建。
+
+  取证要求：
+  - 每条失败必须带齐七项取证，缺任何一项都推不动状态；
+  - 失败分类必须给出理由，不要只给标签；
+  - 同一用例多次失败时，**首次失败的取证必须保留**，不得覆盖。
+
+capabilities:
+  # ① 短期记忆：会话内对话缓冲 —— 执行清单时的上下文
+  - id: memory.shortterm
+    config:
+      maxMessages: 40
+      maxTokens: 8192
+  # ② 技能：按标识精确调用已注册的执行能力
+  - id: skills
+    config:
+      maxSkills: 16
+      requireApproval: false
+      scanEnabled: true
+      unusedThresholdDays: 90
+  # ③ 工具权限：默认拒绝，逐工具放行
+  #    发现线的工具集刻意只有「读」与「记录」两类。
+  - id: permission
+    config:
+      defaultPolicy: DENY
+      perTool:
+        test.run: ALLOW
+        evidence.capture: ALLOW
+        loop.state.write: ALLOW
+        loop.issue.open: ALLOW
+        code.write: DENY
+        git.commit: DENY
+        git.merge: DENY
+      knownTools:
+        - test.run
+        - evidence.capture
+        - loop.state.write
+        - loop.issue.open
+        - code.write
+        - git.commit
+        - git.merge
+tools:
+  - id: test.run
+    permissionPolicy: ALLOW
+    config:
+      parallel: true
+      timeoutSeconds: 120
+  - id: evidence.capture
+    permissionPolicy: ALLOW
+    config:
+      includeScreenshot: true
+      includePageSource: true
+  - id: loop.state.write
+    permissionPolicy: ALLOW
+    config:
+      allowedTargets:
+        - todo
+  - id: loop.issue.open
+    permissionPolicy: ALLOW
+    config:
+      requireEvidence: true
+  - id: code.write
+    permissionPolicy: DENY
+  - id: git.commit
+    permissionPolicy: DENY
+  - id: git.merge
+    permissionPolicy: DENY
+integrations:
+  - id: demo-app
+    type: http
+    endpoint: http://localhost:8081
+    enabled: true
+    config:
+      timeoutSeconds: 30
+sessionPolicy:
+  timeout: 600000
+  maxTurns: 30
+  historyWindow: 20
+  persistent: false
+workspace:
+  mode: shared
+  path: /workspace/loop/find

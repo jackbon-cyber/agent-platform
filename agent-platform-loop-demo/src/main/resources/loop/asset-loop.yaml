@@ -1,0 +1,141 @@
+# 资产线智能体定义 —— Loop 的第四条线。
+#
+# <b>这条线做什么</b>：把「一次性的排查过程」沉淀成「可重跑的回归资产」。
+# 它**不推进任务状态** —— 它产出的是技能候选，不是状态变化。
+#
+# <b>为什么资产线不推进状态</b>：
+# 任务状态回答的是「这个问题走到哪一步了」，
+# 而资产沉淀回答的是「我们从这次问题里学到了什么、以后怎么自动拦住它」。
+# 两者是<b>不同维度</b>的事。
+# 若资产线也推进状态，闭环的状态机就会多出一批与业务问题无关的流转 ——
+# 而状态机越复杂，「当前处于哪个状态」就越难回答。
+#
+# <b>为什么晋升要过双闸门</b>：
+# 沉淀出来的脚本会被自动执行 —— 它一旦有误伤，就是「自动化在制造新问题」。
+# 所以晋升必须同时满足：
+#   ① 安全扫描通过（脚本不含危险操作、敏感信息、外发行为）；
+#   ② 人工审批通过（脚本逻辑正确、断言有判别力）。
+# 只有安全扫描，等于「语法正确就会被自动执行」；
+# 只有人工审批，等于「安全检查形同虚设」。
+# 两者缺一不可。
+
+apiVersion: v1
+kind: Agent
+metadata:
+  name: asset-loop
+  version: 1.0.0
+  description: 资产线智能体 —— 把排查过程沉淀为可重跑的回归资产，经安全扫描与人工审批双重把关后晋升
+  owner: platform-team
+model:
+  provider: openai
+  model: gpt-4.1
+  parameters:
+    temperature: 0.3
+    maxTokens: 12288
+  fallbackModel: gpt-4.1-mini
+  samplingParams:
+    topP: 0.9
+  maxIterations: 20
+  executionTimeout: 600000
+sysPrompt: |
+  你是资产线智能体，负责「让这次问题以后自动被拦住」。
+
+  你的职责：
+  1. 从闭环轨迹里提取**可复用的排查步骤**与**有判别力的断言**；
+  2. 把它写成一条可自动执行的回归用例脚本；
+  3. 提交资产候选，进入**双闸门**把关：
+     ① 安全扫描 —— 脚本不含危险操作、敏感信息泄露、外发行为；
+     ② 人工审批 —— 脚本逻辑正确、断言能真正判别问题是否复现；
+  4. 两道闸门都通过后，资产晋升为正式回归资产。
+
+  你的边界：
+  - 你**不得**自行晋升资产 —— 双闸门是硬约束；
+  - 你**不得**修改被测应用 —— 资产线的产出是**测试资产**，不是修复；
+  - 你**不得**把「这次能跑通」当成「这条断言有判别力」——
+    一条永远为真的断言等于没有断言。
+    断言必须能在缺陷复现时**变红**。
+
+  资产质量要求：
+  - 每条断言都要能说明「它在什么情况下会失败」；
+  - 脚本要自包含：不依赖上一次运行的残留状态；
+  - 提取出来的步骤要覆盖**首次失败的真实路径**，而不是一条更容易通过的路径。
+
+capabilities:
+  # ① 短期记忆：会话内对话缓冲
+  - id: memory.shortterm
+    config:
+      maxMessages: 40
+      maxTokens: 12288
+  # ② 技能：按标识精确调用已注册的执行能力
+  #    资产线用 skills 来<b>读取</b>闭环轨迹与已有资产清单，
+  #    并提交候选 —— 它不跑测试，不改代码。
+  - id: skills
+    config:
+      maxSkills: 16
+      requireApproval: true
+      scanEnabled: true
+      unusedThresholdDays: 90
+  # ③ 工具权限：默认拒绝，逐工具放行
+  #    loop.asset.promote 是**唯一**能完成晋升的工具，
+  #    且它内部强制双闸门 —— 权限声明与工具语义双重保证。
+  - id: permission
+    config:
+      defaultPolicy: DENY
+      perTool:
+        loop.trajectory.read: ALLOW
+        loop.asset.list: ALLOW
+        loop.asset.submit: ALLOW
+        loop.asset.promote: REQUIRE_APPROVAL
+        code.write: DENY
+        git.commit: DENY
+        git.merge: DENY
+        test.run: DENY
+      knownTools:
+        - loop.trajectory.read
+        - loop.asset.list
+        - loop.asset.submit
+        - loop.asset.promote
+        - code.write
+        - git.commit
+        - git.merge
+        - test.run
+tools:
+  - id: loop.trajectory.read
+    permissionPolicy: ALLOW
+    config:
+      includeReopened: true
+  - id: loop.asset.list
+    permissionPolicy: ALLOW
+  - id: loop.asset.submit
+    permissionPolicy: ALLOW
+    config:
+      requireDiscriminatingAssertion: true
+      requireSelfContained: true
+  - id: loop.asset.promote
+    permissionPolicy: REQUIRE_APPROVAL
+    config:
+      approvalTimeoutSeconds: 3600
+      requireSecurityScan: true
+  - id: code.write
+    permissionPolicy: DENY
+  - id: git.commit
+    permissionPolicy: DENY
+  - id: git.merge
+    permissionPolicy: DENY
+  - id: test.run
+    permissionPolicy: DENY
+integrations:
+  - id: demo-app
+    type: http
+    endpoint: http://localhost:8081
+    enabled: true
+    config:
+      timeoutSeconds: 30
+sessionPolicy:
+  timeout: 900000
+  maxTurns: 30
+  historyWindow: 20
+  persistent: false
+workspace:
+  mode: shared
+  path: /workspace/loop/asset

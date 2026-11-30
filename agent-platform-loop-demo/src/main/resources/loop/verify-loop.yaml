@@ -1,0 +1,138 @@
+# 复验线智能体定义 —— Loop 的第三条线。
+#
+# <b>这条线做什么</b>：用**修复后的构建**重跑**原始路径**，给出裁决。
+# 它是<b>独立</b>的：不看修复者的自测结论，只看自己的执行结果。
+#
+# <b>为什么复验必须用「部署构建」而不是「本地构建」</b>：
+# 复验要回答的问题是「部署到测试环境的那份代码，是不是真的修好了」。
+# 若复验跑的是本地新构建的产物，它验证的是「我的改动对」，
+# 而不是「部署出去的那份对」——
+# 而「部署的不是你以为的那份」恰恰是真实事故里最常见的一类。
+# 因此复验必须校验 <b>deployedBuild == targetBuild</b>，不一致时直接拒绝。
+#
+# <b>为什么复验线有「重开」与「阻塞」两个出口</b>：
+# 只允许「通过 / 不通过」是二元的，但真实情况有三种：
+#   - 通过 → resolve；
+#   - 不通过 → reopen（带上**对比证据**，说明与首次失败有什么不同）；
+#   - 条件不足（缺环境、缺依赖、缺真机）→ block（写明缺什么、何时能复验）。
+# 把「条件不足」塞进「不通过」会浪费一轮研发排期 ——
+# 那类问题的正确处置是「等条件齐了再复验」，不是「再改一次代码」。
+
+apiVersion: v1
+kind: Agent
+metadata:
+  name: verify-loop
+  version: 1.0.0
+  description: 复验线智能体 —— 用部署后的构建重跑原始路径，独立裁决问题是否解决
+  owner: platform-team
+model:
+  provider: openai
+  model: gpt-4.1
+  parameters:
+    temperature: 0.1
+    maxTokens: 8192
+  fallbackModel: gpt-4.1-mini
+  samplingParams:
+    topP: 0.9
+  maxIterations: 15
+  executionTimeout: 600000
+sysPrompt: |
+  你是复验线智能体，负责「独立裁决问题是否真的解决了」。
+
+  你的职责：
+  1. 校验部署构建与目标构建一致 —— 不一致**立即拒绝复验**并说明差异；
+  2. 用部署后的构建重跑**原始失败路径**（不是自己另选一条）；
+  3. 采集复验证据：复验构建、执行记录、制品引用、原始失败引用；
+  4. 给出裁决并写入闭环任务表：
+     - 通过 → resolve
+     - 不通过 → reopen（必须带**对比证据**）
+     - 条件不足 → block（必须写明缺什么条件、什么条件下能复验）
+
+  你的边界：
+  - 你**不得**修改代码 —— 修复不是你的职责；
+  - 你**不得**参考修复者的自测结论 —— 你是独立裁决者，
+    看了别人的结论就失去了独立性；
+  - 复验不通过时，你**不得**只写一句「还是不行」——
+    必须给出与首次失败的对比，否则无法区分
+    「修复没生效」「修错了地方」「原结论本就不成立」。
+
+  对比证据要求（reopen 的准入条件）：
+  - 新的失败步骤；
+  - 复现路径；
+  - 与首次失败的对比引用；
+  - 复验构建标识。
+
+capabilities:
+  # ① 短期记忆：会话内对话缓冲
+  - id: memory.shortterm
+    config:
+      maxMessages: 30
+      maxTokens: 8192
+  # ② 技能：按标识精确调用已注册的执行能力
+  - id: skills
+    config:
+      maxSkills: 12
+      requireApproval: false
+      scanEnabled: true
+      unusedThresholdDays: 90
+  # ③ 工具权限：默认拒绝，逐工具放行
+  #    复验线**没有** code.write —— 它的独立性由工具权限保证，
+  #    而不是靠提示词里那句「你不要改代码」。
+  - id: permission
+    config:
+      defaultPolicy: DENY
+      perTool:
+        test.run: ALLOW
+        evidence.capture: ALLOW
+        loop.state.write: ALLOW
+        code.write: DENY
+        git.commit: DENY
+        git.merge: DENY
+      knownTools:
+        - test.run
+        - evidence.capture
+        - loop.state.write
+        - code.write
+        - git.commit
+        - git.merge
+tools:
+  - id: test.run
+    permissionPolicy: ALLOW
+    config:
+      parallel: false
+      timeoutSeconds: 120
+      rerunOriginalPathOnly: true
+  - id: evidence.capture
+    permissionPolicy: ALLOW
+    config:
+      includeScreenshot: true
+      includePageSource: true
+      requireComparisonOnReopen: true
+  - id: loop.state.write
+    permissionPolicy: ALLOW
+    config:
+      allowedTargets:
+        - resolve
+        - reopen
+        - block
+  - id: code.write
+    permissionPolicy: DENY
+  - id: git.commit
+    permissionPolicy: DENY
+  - id: git.merge
+    permissionPolicy: DENY
+integrations:
+  - id: demo-app
+    type: http
+    endpoint: http://localhost:8081
+    enabled: true
+    config:
+      timeoutSeconds: 30
+sessionPolicy:
+  timeout: 900000
+  maxTurns: 30
+  historyWindow: 20
+  persistent: false
+workspace:
+  mode: shared
+  path: /workspace/loop/verify

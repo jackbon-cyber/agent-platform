@@ -32,6 +32,17 @@
     </dependency>
 
     <!--
+      spec：AgentSpec 的定义模型与校验器 —— 四条 Loop 的定义文件要能被真实解析器与校验器逐字校验。
+      仅测试期需要：运行期不需要读定义。
+    -->
+    <dependency>
+      <groupId>io.github.itaudio.agentplatform</groupId>
+      <artifactId>agent-platform-spec</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+
+    <!--
       Selenium：闭环的「发现线」与「复验线」需要真实浏览器。
 
       <b>为什么用 Selenium 而不是 MockMvc</b>：

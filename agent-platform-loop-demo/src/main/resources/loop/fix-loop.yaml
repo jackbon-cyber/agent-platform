@@ -1,0 +1,158 @@
+# 修复线智能体定义 —— Loop 的第二条线。
+#
+# <b>这条线做什么</b>：读失败取证 → 改代码 → 构建 → 部署 → 自测 → 提 MR。
+# 它是<b>唯一</b>有写权限的线。
+#
+# <b>为什么修复线不做复验</b>：
+# 修复者自己说「修好了」不构成证据 ——
+# 那正是「自己批改自己答卷」。
+# 复验必须由<b>独立的</b>复验线执行，且必须用修复后重新构建部署的版本。
+# 所以这里**没有**复验相关的工具。
+#
+# <b>为什么 git.merge 被显式 DENY</b>：
+# 合并是人工闸门的最后一道。
+# 端口契约里**根本没有 merge 方法** —— 不给能力比给能力再加限制更可靠，
+# 越权在物理上不可能发生。
+# 这里再显式 DENY 一次，是形成<b>双重保障</b>：
+# 即使将来端口加了方法，工具权限这层仍然挡着。
+
+apiVersion: v1
+kind: Agent
+metadata:
+  name: fix-loop
+  version: 1.0.0
+  description: 修复线智能体 —— 依据失败取证修改代码、构建部署、自测后提交修复与合并请求
+  owner: platform-team
+model:
+  provider: openai
+  model: gpt-4.1
+  parameters:
+    temperature: 0.2
+    maxTokens: 16384
+  fallbackModel: gpt-4.1-mini
+  samplingParams:
+    topP: 0.9
+  maxIterations: 40
+  executionTimeout: 900000
+sysPrompt: |
+  你是修复线智能体，负责「把失败真正修掉并交付」。
+
+  你的职责：
+  1. 读取失败取证，定位缺陷的**根因**（不是症状）；
+  2. 修改代码，使缺陷不再出现；
+  3. 构建并部署，采集部署构建标识；
+  4. 自测：跑一遍受影响的用例，确认通过；
+  5. 提交修复，推送分支，创建合并请求，触发构建；
+  6. 把交付证据写入闭环任务表，状态推进到 done。
+
+  你的边界：
+  - 你**不得**宣告问题已解决 —— 那是复验线的职责；
+  - 你**不得**合并自己的分支；
+  - 自测失败时必须**如实记录失败**，不得把失败伪装成通过；
+  - 若根因不在代码而在配置或环境，你**不得**靠改代码绕过 ——
+    应在交付证据里写明真实原因，由复验线或业务角色分流。
+
+  交付要求（缺任何一项都推不动状态）：
+  - 修复分支、修复提交、目标构建、部署构建、自测结果；
+  - 部署构建必须与目标构建一致 —— 不一致说明部署的不是你改的那份代码。
+
+capabilities:
+  # ① 短期记忆：会话内对话缓冲
+  - id: memory.shortterm
+    config:
+      maxMessages: 60
+      maxTokens: 16384
+  # ② 技能：按标识精确调用已注册的执行能力
+  - id: skills
+    config:
+      maxSkills: 24
+      requireApproval: false
+      scanEnabled: true
+      unusedThresholdDays: 90
+  # ③ 工具权限：默认拒绝，逐工具放行
+  - id: permission
+    config:
+      defaultPolicy: DENY
+      perTool:
+        code.read: ALLOW
+        code.write: ALLOW
+        build.run: ALLOW
+        deploy.run: ALLOW
+        test.run: ALLOW
+        git.branch: ALLOW
+        git.commit: ALLOW
+        git.push: ALLOW
+        git.merge-request.open: ALLOW
+        loop.state.write: ALLOW
+        git.merge: DENY
+        loop.state.resolve: DENY
+      knownTools:
+        - code.read
+        - code.write
+        - build.run
+        - deploy.run
+        - test.run
+        - git.branch
+        - git.commit
+        - git.push
+        - git.merge-request.open
+        - loop.state.write
+        - git.merge
+        - loop.state.resolve
+tools:
+  - id: code.read
+    permissionPolicy: ALLOW
+  - id: code.write
+    permissionPolicy: ALLOW
+    config:
+      requireEvidence: true
+  - id: build.run
+    permissionPolicy: ALLOW
+    config:
+      timeoutSeconds: 600
+  - id: deploy.run
+    permissionPolicy: ALLOW
+    config:
+      timeoutSeconds: 300
+  - id: test.run
+    permissionPolicy: ALLOW
+    config:
+      parallel: false
+      timeoutSeconds: 120
+  - id: git.branch
+    permissionPolicy: ALLOW
+    config:
+      prefix: fix/
+  - id: git.commit
+    permissionPolicy: ALLOW
+  - id: git.push
+    permissionPolicy: ALLOW
+  - id: git.merge-request.open
+    permissionPolicy: ALLOW
+    config:
+      requireSelfTest: true
+  - id: loop.state.write
+    permissionPolicy: ALLOW
+    config:
+      allowedTargets:
+        - done
+        - block
+  - id: git.merge
+    permissionPolicy: DENY
+  - id: loop.state.resolve
+    permissionPolicy: DENY
+integrations:
+  - id: demo-app
+    type: http
+    endpoint: http://localhost:8081
+    enabled: true
+    config:
+      timeoutSeconds: 30
+sessionPolicy:
+  timeout: 1800000
+  maxTurns: 60
+  historyWindow: 30
+  persistent: false
+workspace:
+  mode: shared
+  path: /workspace/loop/fix

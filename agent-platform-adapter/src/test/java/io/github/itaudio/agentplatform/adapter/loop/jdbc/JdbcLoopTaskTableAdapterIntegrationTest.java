@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -119,7 +120,9 @@ class JdbcLoopTaskTableAdapterIntegrationTest {
         // 第一条仍是最初的失败记录，且其证据完整可读
         LoopStateRecord 首次 = 轨迹.get(0);
         org.junit.jupiter.api.Assertions.assertEquals(LoopState.TODO, 首次.state());
-        org.junit.jupiter.api.Assertions.assertEquals("FIND", 首次.evidence().collectedBy());
+        // 采集方标识是角色的<b>稳定标识</b>（小写 find），不是枚举名（FIND）——
+        // 持久化层存的是前者，读回来也必须是前者。
+        org.junit.jupiter.api.Assertions.assertEquals(LoopRole.FIND.id(), 首次.evidence().collectedBy());
         org.junit.jupiter.api.Assertions.assertEquals("步骤三：提交订单",
                 首次.evidence().fields().get("failureStep"));
     }
@@ -214,6 +217,47 @@ class JdbcLoopTaskTableAdapterIntegrationTest {
      */
     private Connection connect() throws SQLException {
         return DriverManager.getConnection(jdbcUrl, username, password);
+    }
+
+    /**
+     * 在每条测试开始前清空闭环三张表。
+     *
+     * <p><b>为什么必须有这一步</b>：
+     * 本类的容器在<b>整个测试类</b>期间只启动一次，
+     * 而多条测试用的是<b>固定的</b>记录标识（{@code r1}、{@code r2}…）
+     * 与<b>固定的</b>任务项标识（{@code t1}、{@code t2}…）。
+     * 「追加三条记录后轨迹返回三条」与「首次失败记录永不被覆盖」
+     * 两条测试都往 {@code t1} 里写 {@code r1} ——
+     * 记录标识是主键，第二条测试就会撞唯一约束。
+     *
+     * <p><b>为什么这个缺陷此前没被发现</b>：
+     * 本机 Docker 不可用时，整类以 Skipped 呈现，
+     * 断言从未真正跑过；
+     * Docker 可用时，第一条测试写完数据，
+     * 第二条测试立刻撞主键 ——
+     * 于是「测试之间互相污染」这一类缺陷
+     * 会被误读成「适配器有 bug」。
+     *
+     * <p><b>为什么清空而不是让每条测试用独立标识</b>：
+     * 让标识随机化会让断言变模糊 ——
+     * 「轨迹返回三条」里的三条是哪三条？
+     * 清空表让每条测试都从<b>确定的初始状态</b>出发，
+     * 断言才有意义。
+     */
+    @BeforeEach
+    void clearTables() {
+        if (jdbcUrl == null) {
+            return;
+        }
+        try (Connection connection = connect();
+                Statement statement = connection.createStatement()) {
+            // 三张表在同一条语句里清空 —— 状态记录表对任务项表有外键，
+            // 分开清空会被 PostgreSQL 以「外键约束」为由拒绝。
+            statement.execute("TRUNCATE TABLE agent_platform_loop_state_record, "
+                    + "agent_platform_loop_version_binding, agent_platform_loop_task CASCADE");
+        } catch (SQLException exception) {
+            throw new IllegalStateException("清空闭环测试数据失败", exception);
+        }
     }
 
     /**

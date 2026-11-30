@@ -94,6 +94,36 @@ public final class PortProperties {
     }
 
     /**
+     * 返回以指定实现参数<b>整体替换</b>后的端口配置副本。
+     *
+     * <p><b>为什么是「替换」而不是「合并」</b>：
+     * 扁平属性源里的参数是<b>权威来源</b> ——
+     * 嵌套绑定解析出来的那些是被点号拆散的残留
+     * （实现标识只剩 {@code loop}，参数被埋进多层嵌套）。
+     * 把残留与正确值合并，会让「实现标识被拆散」这件事
+     * 以<b>部分参数可用</b>的形态残留下来：
+     * 切到某实现时发现少一个参数，报错指向「参数缺失」，
+     * 而真正的病因是「标识被拆了」。
+     * 整体替换让实现清单里的实现标识成为唯一事实。
+     *
+     * <p><b>为什么未被覆盖的实现要整体丢弃</b>：
+     * 嵌套解析残留里的实现标识全是<b>残缺的</b>（{@code loop}、{@code knowledge}），
+     * 它们从来不是真的实现标识 ——
+     * 留着只会让「某实现缺少必填参数」这条报错以<b>错误的实现名</b>出现，
+     * 排查方向被引偏。宁可没有，也不留错。
+     *
+     * @param options 实现标识 → 参数映射；不可为 {@code null}
+     * @return 新的端口配置实例
+     * @throws IllegalArgumentException 参数为 {@code null} 时抛出
+     */
+    public PortProperties withOptions(Map<String, Map<String, String>> options) {
+        if (options == null) {
+            throw new IllegalArgumentException("实现参数不能为 null");
+        }
+        return new PortProperties(implementation, options);
+    }
+
+    /**
      * 构造空的端口配置。
      *
      * @return 空配置

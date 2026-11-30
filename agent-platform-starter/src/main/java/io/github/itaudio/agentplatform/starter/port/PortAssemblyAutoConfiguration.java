@@ -57,6 +57,21 @@ public class PortAssemblyAutoConfiguration {
      * 症状是「配置写了却完全没生效」，且没有任何提示指向「形状不对」。
      * 手工绑定把结构解析显式化，绑不出来时能立刻看出是哪一段没认出来。
      *
+     * <p><b>为什么实现参数要从扁平属性源读，而不是从嵌套绑定结果读</b>：
+     * {@code Binder} 把<b>带点的键</b>当成<b>嵌套路径</b> ——
+     * {@code options.loop.task.table.jdbc.jdbc-url} 会被拆成
+     * {@code options → loop → task → table → jdbc → jdbc-url} 五层嵌套。
+     * 但「实现标识」本身就是<b>带点的字符串</b>（{@code loop.task.table.jdbc}），
+     * 它的点<b>不是</b>路径分隔符。
+     * 于是绑出来的「实现标识」变成 {@code loop}，
+     * 参数也被埋进三层嵌套里 —— 实现拿不到 {@code jdbc-url}，
+     * 供给失败后解析器降级到下一个候选。
+     *
+     * <p><b>症状为什么难定位</b>：
+     * 整个过程<b>不报错</b>。绑定成功、解析成功、降级成功 ——
+     * 只是「配置选了 JDBC，实际跑的是内存态」。
+     * 因此必须让实现参数走<b>不解释点号</b>的通道。
+     *
      * @param environment 配置环境
      * @return 端口装配配置
      */
@@ -66,7 +81,8 @@ public class PortAssemblyAutoConfiguration {
         Map<String, Object> raw = Binder.get(environment)
                 .bind(PortAssemblyProperties.PREFIX, Bindable.of(Map.class))
                 .orElseGet(Map::of);
-        return PortAssemblyProperties.from(raw);
+        PortAssemblyProperties parsed = PortAssemblyProperties.from(raw);
+        return parsed.withFlatOptions(environment);
     }
 
     /**

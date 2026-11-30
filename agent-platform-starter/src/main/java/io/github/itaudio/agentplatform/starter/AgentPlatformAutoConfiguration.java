@@ -74,6 +74,49 @@ public class AgentPlatformAutoConfiguration {
     private final CapabilitySideTargets capabilitySideTargets = new CapabilitySideTargets();
 
     /**
+     * 闭环任务表注册表 —— 端口绑定阶段的落点。
+     *
+     * <p><b>为什么注册表由 Starter 创建而不是闭环层</b>：
+     * 部署级绑定在本类里，而绑定要往注册表里写、闭环门面从注册表里读。
+     * 若注册表在闭环层的自动配置、绑定在 Starter 的自动配置，
+     * 两者就分属两个自动配置 ——
+     * 绑定与它写入的对象不再有「同一个类里的局部事实」这层保证，
+     * 而要靠装配顺序维持一致性。
+     * 把注册表放在<b>与绑定同一个自动配置</b>里，
+     * 「谁写谁读」就是同一个类里的局部事实。
+     *
+     * <p><b>为什么闭环层不重复定义</b>：
+     * 闭环层的门面与校验器通过<b>注入</b>拿到这两个注册表，
+     * 因此无论它们由谁创建，容器里都只有一份。
+     *
+     * @return 闭环任务表注册表
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(
+            prefix = "agent-platform.loop",
+            name = "enabled",
+            havingValue = "true")
+    public LoopTaskTableRegistry loopTaskTableRegistry() {
+        return new LoopTaskTableRegistry();
+    }
+
+    /**
+     * Git 平台注册表 —— 端口绑定阶段的落点。
+     *
+     * @return Git 平台注册表
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(
+            prefix = "agent-platform.loop",
+            name = "enabled",
+            havingValue = "true")
+    public LoopGitPlatformRegistry loopGitPlatformRegistry() {
+        return new LoopGitPlatformRegistry();
+    }
+
+    /**
      * 闭环的部署级端口绑定 —— 把两条闭环端口接到闭环落点。
      *
      * <p><b>为什么在启动时绑定</b>：
@@ -95,12 +138,6 @@ public class AgentPlatformAutoConfiguration {
      * <p><b>为什么端口注册表是可选依赖</b>：
      * 未接入端口注册表时闭环无从选择实现 ——
      * 那时「闭环没接线」这个事实由校验器如实报告，而不是在这里假装成功。
-     *
-     * <p><b>为什么注册表是注入的而不是这里创建的</b>：
-     * 闭环门面读的是<b>同一个</b>注册表实例 ——
-     * 若这里另建一份，绑定写进去的与门面读到的就会是两个对象，
-     * 症状是「配置选了 JDBC，闭环却报端口未接入」，且日志看不出任何异常。
-     * 注册表由闭环层的自动配置创建，本类注入它。
      *
      * @param portRegistry        端口注册表；未提供表示不接入端口解析
      * @param portProperties      端口装配配置；未提供表示无部署侧显式配置

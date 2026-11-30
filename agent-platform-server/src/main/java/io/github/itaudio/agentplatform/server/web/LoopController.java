@@ -121,8 +121,12 @@ public class LoopController {
         Map<String, Object> wiring = new LinkedHashMap<>();
         wiring.put("taskTableConnected", facade.taskTable().isPresent());
         wiring.put("taskTableDegraded", facade.taskTableDegraded());
+        wiring.put("taskTableImplementation", facade.taskTableImplementationId().orElse(null));
+        wiring.put("taskTableDegradationReason", facade.taskTableDegradationReason().orElse(null));
         wiring.put("gitPlatformConnected", facade.gitPlatform().isPresent());
         wiring.put("gitPlatformDegraded", facade.gitPlatformDegraded());
+        wiring.put("gitPlatformImplementation", facade.gitPlatformImplementationId().orElse(null));
+        wiring.put("gitPlatformDegradationReason", facade.gitPlatformDegradationReason().orElse(null));
         return ResponseEntity.ok(wiring);
     }
 

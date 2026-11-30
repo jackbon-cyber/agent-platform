@@ -127,6 +127,48 @@ public final class LoopClosureFacade {
     }
 
     /**
+     * 返回当前生效的任务表实现标识。
+     *
+     * <p><b>为什么必须能说出「降级成了哪个实现」</b>：
+     * 只说「已降级」而不说「降级成了什么」，
+     * 部署者仍然不知道该怎么办 ——
+     * 而「配置选了 JDBC，实际跑的是内存态」这类问题，
+     * 定位的第一步就是确认实际生效的实现标识。
+     *
+     * @return 实现标识；未接入端口绑定时返回空
+     */
+    public Optional<String> taskTableImplementationId() {
+        return taskTableRegistry.deploymentDefaultImplementationId();
+    }
+
+    /**
+     * 返回任务表的降级原因。
+     *
+     * @return 降级原因；未降级或未接入端口绑定时返回空
+     */
+    public Optional<String> taskTableDegradationReason() {
+        return taskTableRegistry.deploymentDefaultDegradationReason();
+    }
+
+    /**
+     * 返回当前生效的 Git 平台实现标识。
+     *
+     * @return 实现标识；未接入端口绑定时返回空
+     */
+    public Optional<String> gitPlatformImplementationId() {
+        return gitPlatformRegistry.deploymentDefaultImplementationId();
+    }
+
+    /**
+     * 返回 Git 平台的降级原因。
+     *
+     * @return 降级原因；未降级或未接入端口绑定时返回空
+     */
+    public Optional<String> gitPlatformDegradationReason() {
+        return gitPlatformRegistry.deploymentDefaultDegradationReason();
+    }
+
+    /**
      * 返回 Git 平台是否为降级实现。
      *
      * @return 降级返回 {@code true}；未接入端口绑定时返回 {@code false}

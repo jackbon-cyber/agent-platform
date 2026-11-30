@@ -44,31 +44,16 @@ import org.springframework.context.annotation.Bean;
 public class LoopClosureAutoConfiguration {
 
     /**
-     * 闭环任务表注册表 —— 端口绑定阶段的落点。
-     *
-     * @return 闭环任务表注册表
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public LoopTaskTableRegistry loopTaskTableRegistry() {
-        return new LoopTaskTableRegistry();
-    }
-
-    /**
-     * Git 平台注册表 —— 端口绑定阶段的落点。
-     *
-     * @return Git 平台注册表
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public LoopGitPlatformRegistry loopGitPlatformRegistry() {
-        return new LoopGitPlatformRegistry();
-    }
-
-    /**
      * 闭环门面 —— 平台侧使用闭环能力的单一入口。
      *
-     * @param taskTableRegistry   任务表注册表；不可为 {@code null}
+     * <p><b>为什么注册表与部署级绑定不在本类</b>：
+     * 它们由 Starter 的自动配置创建 ——
+     * 因为绑定要往注册表里写、门面从注册表里读，
+     * 二者必须在<b>同一个自动配置</b>里，才能保证「谁写谁读」是局部事实，
+     * 而不是依赖两个自动配置之间的装配顺序。
+     * 本类通过<b>注入</b>拿到那两个注册表，因此容器里始终只有一份。
+     *
+     * @param taskTableRegistry   闭环任务表注册表；不可为 {@code null}
      * @param gitPlatformRegistry Git 平台注册表；不可为 {@code null}
      * @return 闭环门面
      */

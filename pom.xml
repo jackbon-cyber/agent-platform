@@ -33,6 +33,11 @@
       放在 distribution 之后 —— 它依赖 core，而 core 在此之前已完成构建。
     -->
     <module>agent-platform-loop</module>
+    <!--
+      闭环验证用被测应用：带三处可复现缺陷的最小商品服务。
+      它是 L4 业务应用层，不依赖平台任何模块 —— 闭环把它当外部被测系统对待。
+    -->
+    <module>agent-platform-loop-demo</module>
   </modules>
 
   <properties>

@@ -139,6 +139,10 @@ public final class LayerDependencyGuard {
         // L4 业务应用层。
         MODULE_LEVELS.put("bi", LEVEL_APPLICATION);
         MODULE_LEVELS.put("e2e", LEVEL_APPLICATION);
+        // 闭环验证用被测应用 —— L4 业务应用层。
+        // 它<b>不依赖任何平台模块</b>：闭环把它当外部被测系统对待，
+        // 而不是一个平台内部的组件 —— 平台不认识它。
+        MODULE_LEVELS.put("loop-demo", LEVEL_APPLICATION);
         // 构建与打包设施 —— 不参与层级方向判定（它依赖一切，不是被依赖方）。
         MODULE_LEVELS.put("bom", LEVEL_APPLICATION);
         MODULE_LEVELS.put("archetype", LEVEL_APPLICATION);

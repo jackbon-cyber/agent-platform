@@ -50,7 +50,8 @@ class LayerDependencyGuardRealGraphTest {
             "agent-platform-bi",
             "agent-platform-e2e",
             "agent-platform-distribution",
-            "agent-platform-loop");
+            "agent-platform-loop",
+            "agent-platform-loop-demo");
 
     @Test
     @DisplayName("分层依赖 真实模块依赖图无越层依赖")

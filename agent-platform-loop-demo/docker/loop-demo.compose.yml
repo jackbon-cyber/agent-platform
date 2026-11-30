@@ -1,0 +1,29 @@
+# 闭环验证用被测应用
+#
+# 容器网络内可访问的地址：http://loop-demo:8081
+#
+# <b>为什么 demo 不用 PostgreSQL</b>：
+# 被测应用刻意保持最小 —— 它的数据在内存里，
+# 闭环要验证的是「状态在任务表里正确流转」，不是「被测应用的数据持久化」。
+# 让被测应用也拖一个数据库，只会让本地验证的内存占用翻倍。
+
+services:
+  loop-demo:
+    build:
+      context: ..
+      dockerfile: agent-platform-loop-demo/Dockerfile
+    image: agent-platform-loop-demo:0.1.0
+    container_name: loop-demo
+    environment:
+      # 部署侧配的前缀 —— 缺陷三让服务读不到它，于是「配置改了不生效」。
+      DEMO_PRODUCT_DISPLAY_PREFIX: 精选
+      DEMO_SERVER_PORT: "8081"
+    ports:
+      - "8081:8081"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8081/api/products/P-001"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped

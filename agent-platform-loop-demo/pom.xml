@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>io.github.itaudio.agentplatform</groupId>
+    <artifactId>agent-platform-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>agent-platform-loop-demo</artifactId>
+  <packaging>jar</packaging>
+
+  <name>agent-platform-loop-demo</name>
+  <description>闭环验证用被测应用：一个带三处可复现缺陷的最小商品服务</description>
+
+  <dependencies>
+    <!--
+      Spring Boot Web：被测应用要提供 HTTP 端点供 Selenium 驱动。
+
+      <b>为什么主代码依赖框架而契约层不允许</b>：
+      本模块是<b>被测应用</b>（应用层），不是契约层。
+      「spi / spec 零框架依赖」的禁令针对的是<b>契约</b>，
+      而被测应用要用框架提供 HTTP 端点 —— 这不矛盾，是分层。
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+      <version>${spring-boot.version}</version>
+    </dependency>
+
+    <!--
+      Selenium：闭环的「发现线」与「复验线」需要真实浏览器。
+
+      <b>为什么用 Selenium 而不是 MockMvc</b>：
+      闭环要验证的是「用例红了 → 修复 → 原路径重跑 → 变绿」，
+      而 MockMvc 只在进程内调用控制器 ——
+      它测的是「控制器逻辑对不对」，不是「用例能不能跑通」。
+      闭环需要后者：一条能真正驱动浏览器的用例脚本，
+      它同时也是「资产线」要沉淀成回归资产的载体。
+    -->
+    <dependency>
+      <groupId>org.seleniumhq.selenium</groupId>
+      <artifactId>selenium-java</artifactId>
+      <version>4.19.1</version>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <version>${spring-boot.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <!--
+      构建目录挪到 target 之外（Windows 环境适配）——
+      与其余模块保持一致，避免 surefire 报告目录被索引器占用导致 clean 失败。
+    -->
+    <directory>${project.basedir}/build</directory>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+        <version>${spring-boot.version}</version>
+        <configuration>
+          <mainClass>io.github.itaudio.agentplatform.loop.demo.LoopDemoApplication</mainClass>
+          <!--
+            **可执行包挂 exec classifier**（与 agent-platform-server / bi 同款）。
+
+            <b>为什么</b>：spring-boot-maven-plugin 的 repackage 目标默认把
+            <b>主构件</b>替换成可执行胖包 —— 胖包里的业务类位于
+            {@code BOOT-INF/classes/} 之下，<b>不在 jar 根目录</b>。
+            本模块同时是库（被端到端脚本依赖）与可执行应用，
+            胖包替换主构件会把库的交付形态毁掉。
+            给可执行包加 exec classifier，主构件保持为普通 jar，
+            两种形态各归其位。部署时用 {@code java -jar ...-exec.jar}。
+          -->
+          <classifier>exec</classifier>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>repackage</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

@@ -1,0 +1,18 @@
+server:
+  port: ${DEMO_SERVER_PORT:8081}
+
+spring:
+  application:
+    name: agent-platform-loop-demo
+
+demo:
+  product:
+    # 部署侧真正配置的展示名前缀。
+    # 缺陷三在于服务层读的是 display-prefix-typo 这个拼错的键，
+    # 因此这个配置写了也不生效 —— 页面上的前缀始终是默认值。
+    display-prefix: ${DEMO_PRODUCT_DISPLAY_PREFIX:精选}
+
+logging:
+  level:
+    root: INFO
+    io.github.itaudio.agentplatform.loop.demo: DEBUG

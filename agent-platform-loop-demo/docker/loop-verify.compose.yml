@@ -1,0 +1,144 @@
+# 闭环验证用最小编排 —— postgres + gitea + demo + platform。
+#
+# <b>为什么是这四个服务</b>：
+# 闭环链路需要三样东西：<b>状态真源</b>（任务表）、<b>交付落点</b>（Git 平台）、
+# <b>被测系统</b>（demo），再加上跑闭环的<b>平台本体</b>。
+# 少任何一个，链路就会在某个环节退化：
+# 没有任务表 → 交接介质丢失；没有 Git 平台 → 提单无处可提；
+# 没有 demo → 没有可发现的问题；没有 platform → 没人来编排。
+#
+# <b>为什么不含 rabbitmq</b>：
+# 消息总线在闭环里<b>只作通知</b>，状态真源永远是任务表。
+# 引入 rabbitmq 会让本地验证的内存占用再涨一个数量级，
+# 而它带来的能力（可靠通知）在本链路上<b>并不被依赖</b> ——
+# 消息丢了，轮询任务表就能恢复。
+# 本地验证用内存态消息实现即可。
+#
+# <b>为什么 gitea 而不是 gitlab</b>：
+# 本机可用内存有限（见 docs/memory-requirements.md），
+# GitLab CE 的镜像体积与初始化内存需求都远超余量；
+# Gitea 的资源占用低一个数量级，能在本机跑起完整链路 ——
+# 而「本地跑不通」等于「端到端闭环无法验证」。
+# GitLab 实现由同一套契约测试覆盖（GitPlatformContractTest），
+# 生产环境切 gitlab 实现即可，闭环语义不变。
+#
+# 启动：
+#   docker compose -f agent-platform-loop-demo/docker/loop-verify.compose.yml up -d --wait
+#
+# <b>为什么端口对外映射</b>：
+# 验证脚本从<b>宿主机</b>发起断言，
+# 而闭环的推进接口在 platform 上、取证对象在 demo 上 —— 两者都要从宿主机可达。
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: loop-postgres
+    environment:
+      POSTGRES_DB: agentplatform
+      POSTGRES_USER: agentplatform
+      POSTGRES_PASSWORD: agentplatform
+    ports:
+      - "5432:5432"
+    volumes:
+      - loop-postgres-data:/var/lib/postgresql/data
+      # 闭环任务表的 schema —— 只挂闭环这一份迁移脚本。
+      # <b>为什么只挂 V3 而不挂整个 migration 目录</b>：
+      # 目录里还有 V1（需要 pgvector 扩展）与 V2，
+      # 而 postgres:16-alpine 不带 pgvector ——
+      # 挂整个目录会让 V1 失败并<b>中断后续脚本的执行</b>，
+      # 结果是闭环的表根本没建出来。
+      # 各层 schema 的归属仍由生产环境的 Flyway 管理（同一份脚本）。
+      - ../../agent-platform-adapter/src/main/resources/db/migration/V3__agent_platform_loop.sql:/docker-entrypoint-initdb.d/10-loop.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentplatform -d agentplatform"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  gitea:
+    image: gitea/gitea:1.22
+    container_name: loop-gitea
+    environment:
+      # 关闭注册与「安装向导」—— 本地验证要的是「起来就能用」，
+      # 而安装向导会让首次启动卡在交互界面上（那正是「全程无人工介入」要排除的）。
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__server__DOMAIN: loop-gitea
+      GITEA__server__SSH_DOMAIN: loop-gitea
+      GITEA__server__HTTP_PORT: "3000"
+    ports:
+      - "3000:3000"
+    volumes:
+      - loop-gitea-data:/data
+    healthcheck:
+      # Gitea 的 /api/healthz 不需要鉴权，且在初始化完成前返回 503。
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 20s
+    restart: unless-stopped
+
+  loop-demo:
+    build:
+      context: ../..
+      dockerfile: agent-platform-loop-demo/Dockerfile
+    image: agent-platform-loop-demo:0.1.0
+    container_name: loop-demo
+    environment:
+      # 部署侧真正配的前缀 —— 缺陷三让服务读不到它，于是「配置改了不生效」。
+      DEMO_PRODUCT_DISPLAY_PREFIX: 精选
+      DEMO_SERVER_PORT: "8081"
+    ports:
+      - "8081:8081"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8081/api/products/P-001"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  platform:
+    build:
+      context: ../..
+      dockerfile: agent-platform-server/Dockerfile
+    image: agent-platform-server:0.1.0
+    container_name: loop-platform
+    depends_on:
+      postgres:
+        condition: service_healthy
+      gitea:
+        condition: service_healthy
+      loop-demo:
+        condition: service_healthy
+    environment:
+      AGENT_PLATFORM_LOOP_ENABLED: "true"
+      # 任务表用 PostgreSQL —— 生产形态。
+      # 状态落库，进程重启后闭环能从任务表恢复（消息只是通知）。
+      AGENT_PLATFORM_LOOP_TASK_TABLE_IMPLEMENTATION: loop.task.table.jdbc
+      AGENT_PLATFORM_LOOP_JDBC_URL: jdbc:postgresql://postgres:5432/agentplatform
+      AGENT_PLATFORM_LOOP_JDBC_USERNAME: agentplatform
+      AGENT_PLATFORM_LOOP_JDBC_PASSWORD: agentplatform
+      # Git 平台用 Gitea —— 本地验证形态。
+      AGENT_PLATFORM_LOOP_GIT_PLATFORM_IMPLEMENTATION: loop.git.platform.gitea
+      AGENT_PLATFORM_LOOP_GITEA_BASE_URI: http://gitea:3000
+      AGENT_PLATFORM_LOOP_GITEA_API_KEY: ${LOOP_GITEA_TOKEN:-}
+      AGENT_PLATFORM_LOOP_GITEA_OWNER: ${LOOP_GITEA_OWNER:-loop}
+      AGENT_PLATFORM_LOOP_GITEA_REPOSITORY: ${LOOP_GITEA_REPOSITORY:-loop-demo}
+      AGENT_PLATFORM_PORT: "8080"
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  loop-postgres-data:
+  loop-gitea-data:

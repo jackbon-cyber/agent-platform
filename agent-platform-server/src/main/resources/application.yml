@@ -67,9 +67,31 @@ management:
   endpoint:
     health:
       show-details: always
+      # 显式开启探针指示器 ——
+      # readinessState / livenessState 这两个健康指示器由探针开关控制，
+      # 不开启时它们不存在，于是引用它们的健康组会导致<b>启动失败</b>。
+      probes:
+        enabled: true
+      # 显式声明健康组 —— 不依赖 Kubernetes 探测。
+      #
+      # <b>为什么必须显式声明</b>：
+      # Spring Boot 默认只在「检测到 Kubernetes 环境」时才注册
+      # readiness / liveness 这两个健康组；
+      # 裸机或 docker compose 部署时它们<b>根本不存在</b>，
+      # 探测结果是 404 —— 而 404 会被健康检查与编排的 healthcheck
+      # 读成「服务不可用」，于是一个健康的服务被反复判定为挂了。
+      # 显式声明让两个端点在任何部署形态下都存在。
+      group:
+        # 不把 db 纳入 readiness ——
+        # 平台本期用进程内存储，不接数据源，
+        # 而健康组里引用一个不存在的指示器会让整个端点 404。
+        readiness:
+          include: readinessState
+        liveness:
+          include: livenessState
   info:
-    env:
-      enabled: true
+  env:
+    enabled: true
 
 info:
   app:

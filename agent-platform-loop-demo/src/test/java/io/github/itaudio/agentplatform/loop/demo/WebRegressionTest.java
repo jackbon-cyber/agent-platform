@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.itaudio.agentplatform.loop.demo.ProductController.PriceView;
 import io.github.itaudio.agentplatform.loop.demo.ProductController.ProductView;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.openqa.selenium.WebDriver;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,13 +62,20 @@ class WebRegressionTest {
     /**
      * 启动浏览器。
      *
-     * <p><b>为什么用静态字段</b>：
+     * <p><b>为什么静态字段</b>：
      * 浏览器启动耗时以秒计，
      * 每条用例各启一个会把整轮测试拖成分钟级 ——
      * 而四条用例共用一个只读会话完全安全。
      */
     @BeforeAll
     static void startBrowser() {
+        // <b>为什么用假设而非直接失败</b>：
+        // 浏览器不是本仓库的必需依赖 ——
+        // 缺少浏览器时，「没有执行」比「执行了并失败」更诚实：
+        // 后者会被误读成「代码坏了」，
+        // 而前者配合可定位的说明消息，读者一眼能看出是环境缺失。
+        Assumptions.assumeTrue(LocalChromeDriver.isAvailable(),
+                () -> "浏览器环境不可用，跳过端到端回归用例：" + LocalChromeDriver.availabilityNote());
         driver = LocalChromeDriver.create();
     }
 
@@ -82,6 +91,7 @@ class WebRegressionTest {
     }
 
     @Test
+    @Tag(LoopDefectTags.DEFECT_REPRO)
     @DisplayName("正常路径：商品详情页展示配置的前缀与商品名")
     void productDetailShowsConfiguredPrefix() {
         String body = browse("/api/products/P-001");
@@ -98,6 +108,7 @@ class WebRegressionTest {
     }
 
     @Test
+    @Tag(LoopDefectTags.DEFECT_REPRO)
     @DisplayName("缺陷二：折扣价应基于原价打一次折扣")
     void discountedPriceIsBasedOnOriginalPrice() {
         browse("/api/products/P-001/price?discountRate=0.20");
@@ -113,6 +124,7 @@ class WebRegressionTest {
     }
 
     @Test
+    @Tag(LoopDefectTags.DEFECT_REPRO)
     @DisplayName("缺陷一：空列表求和应返回零而非服务端错误")
     void emptyListSumReturnsZero() {
         browse("/api/products/sum");

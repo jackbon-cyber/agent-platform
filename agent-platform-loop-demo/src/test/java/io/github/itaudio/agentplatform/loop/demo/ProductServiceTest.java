@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -31,6 +32,7 @@ class ProductServiceTest {
     private final ProductService productService = new ProductService("精选");
 
     @Test
+    @Tag(LoopDefectTags.DEFECT_REPRO)
     @DisplayName("空列表时求和应返回零而非抛异常")
     void emptyListSumShouldReturnZero() {
         // 缺陷一：当前实现对空列表取首元素，抛 IndexOutOfBoundsException。
@@ -40,6 +42,7 @@ class ProductServiceTest {
     }
 
     @Test
+    @Tag(LoopDefectTags.DEFECT_REPRO)
     @DisplayName("折扣计算应基于原价")
     void discountShouldBeBasedOnOriginalPrice() {
         Product product = productService.findById("P-001");

@@ -3,9 +3,12 @@ package io.github.itaudio.agentplatform.starter;
 import io.github.itaudio.agentplatform.core.AgentAssembler;
 import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiring;
 import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiringOptions;
+import io.github.itaudio.agentplatform.core.capability.loop.LoopGitPlatformRegistry;
+import io.github.itaudio.agentplatform.core.capability.loop.LoopTaskTableRegistry;
 import io.github.itaudio.agentplatform.core.capability.port.CapabilitySideTargets;
 import io.github.itaudio.agentplatform.core.registry.DefaultCapabilityRegistry;
 import io.github.itaudio.agentplatform.spi.port.PortRegistry;
+import io.github.itaudio.agentplatform.spi.port.PortResolution;
 import io.github.itaudio.agentplatform.starter.port.PortAssemblyProperties;
 import io.github.itaudio.agentplatform.spi.capability.AgentInvoker;
 import io.github.itaudio.agentplatform.runtime.AgentRuntime;
@@ -30,6 +33,7 @@ import io.github.itaudio.agentplatform.spi.governance.store.AgentVersionStore;
 import io.github.itaudio.agentplatform.spi.governance.store.AuditEventStore;
 import io.github.itaudio.agentplatform.spi.governance.store.SessionEventStore;
 import java.time.Clock;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
@@ -59,6 +63,72 @@ import org.springframework.context.annotation.Primary;
 @AutoConfiguration
 @EnableConfigurationProperties(AgentPlatformProperties.class)
 public class AgentPlatformAutoConfiguration {
+
+    /**
+     * 能力侧落点集合 —— 端口绑定阶段的写入目标。
+     *
+     * <p><b>为什么是字段而不是局部变量</b>：
+     * 它必须与「闭环门面」共享同一个实例集合，
+     * 否则绑定器写进去的注册表与门面读到的会是两个对象。
+     */
+    private final CapabilitySideTargets capabilitySideTargets = new CapabilitySideTargets();
+
+    /**
+     * 闭环的部署级端口绑定 —— 把两条闭环端口接到闭环落点。
+     *
+     * <p><b>为什么在启动时绑定</b>：
+     * 闭环是<b>部署级</b>设施，与有没有装配智能体无关。
+     * 若等到智能体装配时才绑定，
+     * 那么「闭环是否接线」在启动后、装配前这段时间里<b>无法回答</b> ——
+     * 而那恰恰是运维最先要问的问题。
+     *
+     * <p><b>为什么绑定失败要让启动失败</b>：
+     * 闭环没接上时，它不会报错，只会<b>看起来在跑但什么都没交接</b> ——
+     * 这是闭环最危险的失效模式。
+     * 让启动失败，是把「静默空转」变成「明确报错」的唯一办法。
+     *
+     * <p><b>为什么只绑这两条端口</b>：
+     * 其余端口服务于<b>某个能力</b>，由智能体装配期按需绑定；
+     * 部署期把它们也解析一遍，会让「某个与闭环无关的端口不可用」
+     * 变成闭环启动的阻塞项 —— 那是不该有的耦合。
+     *
+     * <p><b>为什么端口注册表是可选依赖</b>：
+     * 未接入端口注册表时闭环无从选择实现 ——
+     * 那时「闭环没接线」这个事实由校验器如实报告，而不是在这里假装成功。
+     *
+     * <p><b>为什么注册表是注入的而不是这里创建的</b>：
+     * 闭环门面读的是<b>同一个</b>注册表实例 ——
+     * 若这里另建一份，绑定写进去的与门面读到的就会是两个对象，
+     * 症状是「配置选了 JDBC，闭环却报端口未接入」，且日志看不出任何异常。
+     * 注册表由闭环层的自动配置创建，本类注入它。
+     *
+     * @param portRegistry        端口注册表；未提供表示不接入端口解析
+     * @param portProperties      端口装配配置；未提供表示无部署侧显式配置
+     * @param taskTableRegistry   闭环任务表注册表
+     * @param gitPlatformRegistry Git 平台注册表
+     * @return 部署级绑定结果
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(
+            prefix = "agent-platform.loop",
+            name = "enabled",
+            havingValue = "true")
+    public List<PortResolution> loopDeploymentPortBindings(
+            ObjectProvider<PortRegistry> portRegistry,
+            ObjectProvider<PortAssemblyProperties> portProperties,
+            LoopTaskTableRegistry taskTableRegistry,
+            LoopGitPlatformRegistry gitPlatformRegistry) {
+        PortRegistry registry = portRegistry.getIfAvailable();
+        if (registry == null) {
+            return List.of();
+        }
+        PortAssemblyProperties properties = portProperties.getIfAvailable();
+        Map<String, String> explicitConfig =
+                properties == null ? Map.of() : properties.explicitImplementations();
+        return new io.github.itaudio.agentplatform.loop.LoopDeploymentPortBinder(
+                registry, explicitConfig, taskTableRegistry, gitPlatformRegistry).bind();
+    }
 
     /**
      * 时钟。
@@ -288,7 +358,6 @@ public class AgentPlatformAutoConfiguration {
                 properties == null ? Map.of() : properties.explicitImplementations();
         // 能力侧落点集合 —— 端口绑定阶段把解析出的实现写进这些注册表。
         // 它与能力注册表由同一个入口创建，两者是同一次装配的两半。
-        CapabilitySideTargets capabilitySideTargets = new CapabilitySideTargets();
         DefaultCapabilityRegistry capabilityRegistry = registry == null
                 ? DefaultCapabilityRegistry.withAdapterBuilder()
                 : new DefaultCapabilityRegistry(
@@ -309,6 +378,10 @@ public class AgentPlatformAutoConfiguration {
                         tenantResolver,
                         DefaultCapabilityWiring::selectSandboxBackend),
                 capabilitySideTargets);
+        // 闭环的两个部署级注册表由闭环层的自动配置创建，
+        // 并以 Bean 形式注入本类的端口绑定方法 ——
+        // 那样绑定与闭环门面拿到的是同一个实例。
+        // 这里不再重复登记，避免「两份实例各写各的」。
         return capabilityRegistry;
     }
 

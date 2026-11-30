@@ -7,8 +7,6 @@ import io.github.itaudio.agentplatform.core.capability.mcp.McpServerCapability;
 import io.github.itaudio.agentplatform.core.capability.mcp.McpToolInvokerRegistry;
 import io.github.itaudio.agentplatform.core.capability.memory.EpisodicMemoryCapability;
 import io.github.itaudio.agentplatform.core.capability.memory.LongTermMemoryCapability;
-import io.github.itaudio.agentplatform.core.capability.loop.LoopGitPlatformRegistry;
-import io.github.itaudio.agentplatform.core.capability.loop.LoopTaskTableRegistry;
 import io.github.itaudio.agentplatform.core.capability.memory.LongTermStoreRegistry;
 import io.github.itaudio.agentplatform.core.capability.memory.ShortTermMemoryCapability;
 import io.github.itaudio.agentplatform.core.capability.memory.WorkingMemoryCapability;
@@ -294,8 +292,14 @@ public final class DefaultCapabilityWiring {
         //    两者都是<b>部署级</b>设施：四条 Loop 是四个智能体，
         //    但共享同一张任务表（任务表是它们之间的交接介质）。
         //    若按智能体装配，每个智能体各得一份，交接就不存在了。
-        targets.register(new LoopTaskTableRegistry());
-        targets.register(new LoopGitPlatformRegistry());
+        //
+        //    <b>此处不创建也不登记实例</b>：注册表由<b>装配层</b>创建并持有，
+        //    因为闭环门面必须读到<b>同一个</b>实例。
+        //    若这里另建一份，端口绑定写进去的与门面读到的就会是两个对象 ——
+        //    症状是「配置选了 JDBC，闭环却报端口未接入」，且日志看不出任何异常。
+        //
+        //    不接入端口解析的装配路径（无端口注册表）里，闭环天然不接线 ——
+        //    那条路径本来就没有「部署选中的实现」可言。
 
         // ⑧ 链路追踪与权限管控 —— 无外部依赖。
         capabilities.put(TracingCapability.CAPABILITY_ID, new TracingCapability());

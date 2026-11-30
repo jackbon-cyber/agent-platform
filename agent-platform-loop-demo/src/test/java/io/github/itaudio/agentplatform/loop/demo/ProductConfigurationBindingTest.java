@@ -3,6 +3,7 @@ package io.github.itaudio.agentplatform.loop.demo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -42,6 +43,7 @@ class ProductConfigurationBindingTest {
     private ProductService productService;
 
     @Test
+    @Tag(LoopDefectTags.DEFECT_REPRO)
     @DisplayName("名称前缀应来自部署配置 —— 读错配置键会让配置静默失效")
     void displayPrefixShouldComeFromDeploymentConfiguration() {
         assertThat(productService.displayPrefix())
@@ -50,6 +52,7 @@ class ProductConfigurationBindingTest {
     }
 
     @Test
+    @Tag(LoopDefectTags.DEFECT_REPRO)
     @DisplayName("商品展示名应带上配置的前缀")
     void displayNameShouldCarryConfiguredPrefix() {
         Product product = productService.findById("P-001");

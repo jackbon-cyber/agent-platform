@@ -58,6 +58,21 @@
       <version>${project.version}</version>
     </dependency>
     <!--
+      loop：闭环的部署级端口绑定与闭环管理接口（/api/v1/loop/**）。
+
+      <b>为什么 server 需要它</b>：
+      一是闭环的端口选型必须与 starter 的装配路径共用同一套口径
+      （starter 负责「部署配置 → 端口选型 → 闭环落点」这条链路）；
+      二是闭环状态必须<b>能从外部读到</b> ——
+      端到端验证脚本要断言轨迹完整与证据链无缺环，
+      而轨迹若只存在于进程内的表里，脚本就只能靠日志猜，那等于没有断言。
+    -->
+    <dependency>
+      <groupId>io.github.itaudio.agentplatform</groupId>
+      <artifactId>agent-platform-loop</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
       Spring Boot：REST API、Actuator 端点与自动配置。
       版本由父级 spring-boot-dependencies 统一管理。
       只引入 web / actuator 两个 starter，不引入数据源 starter ——

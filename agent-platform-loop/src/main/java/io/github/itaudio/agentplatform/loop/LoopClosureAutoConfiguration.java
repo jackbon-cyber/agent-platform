@@ -11,13 +11,13 @@ import org.springframework.context.annotation.Bean;
  * 闭环层自动配置 —— 把闭环装配成平台级的可用能力。
  *
  * <p><b>为什么闭环需要一个自动配置</b>：
- * 闭环的两条端口都是<b>部署级</b>设施，
- * 而它们的绑定发生在<b>智能体装配期</b>（端口解析与绑定都在那一刻发生）——
- * 也就是说，闭环的实际接线时刻晚于容器启动。
- * 因此本自动配置<b>不能</b>在启动时就把端口实例抓在手里，
- * 它只能提供<b>装配期可写入的落点</b>与<b>按需取用的门面</b>。
+ * 闭环的两条端口都是<b>部署级</b>设施 ——
+ * 四条 Loop 是四个智能体，但共享<b>同一张</b>任务表。
+ * 若按智能体装配，每个智能体各得一份，交接就不存在了。
+ * 因此闭环的接线必须发生在<b>部署期</b>，
+ * 而不是等某个智能体被装配时才顺带发生。
  *
- * <p><b>为什么门面是「按需取用」而非「启动即固化」</b>：
+ * <p><b>为什么门面与校验器是「按需取用」而非「启动即固化」</b>：
  * 若门面在启动时就把任务表端口抓在手里，
  * 它抓到的必然是「还没装配」的空气 ——
  * 而症状会表现为「门面能创建，但一推进就报端口未接入」，
@@ -29,8 +29,12 @@ import org.springframework.context.annotation.Bean;
  * 业务方想要闭环时显式开启 ——
  * 这比「默认开启但悄悄降级」要诚实得多。
  *
- * <p><b>全部 Bean 都带 {@link ConditionalOnMissingBean}</b>：
- * 业务工程自己定义了同名 Bean 时，平台的默认实现<b>让位</b>。
+ * <p><b>为什么两个注册表由本类创建</b>：
+ * 它们是闭环的<b>落点</b>，必须与「端口绑定阶段写入的对象」是同一个 ——
+ * 否则绑定写进去的与门面读到的会是两个对象，
+ * 症状是「配置选了 JDBC，闭环却报端口未接入」，且日志看不出任何异常。
+ * 本类创建它们并暴露为 Bean，
+ * 部署级绑定与闭环门面都经 Spring 拿到<b>同一实例</b>。
  */
 @AutoConfiguration
 @ConditionalOnProperty(
@@ -40,7 +44,44 @@ import org.springframework.context.annotation.Bean;
 public class LoopClosureAutoConfiguration {
 
     /**
-     * 闭环装配校验器 —— 供装配入口在<b>装配期</b>核对两条端口是否真的接上了。
+     * 闭环任务表注册表 —— 端口绑定阶段的落点。
+     *
+     * @return 闭环任务表注册表
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public LoopTaskTableRegistry loopTaskTableRegistry() {
+        return new LoopTaskTableRegistry();
+    }
+
+    /**
+     * Git 平台注册表 —— 端口绑定阶段的落点。
+     *
+     * @return Git 平台注册表
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public LoopGitPlatformRegistry loopGitPlatformRegistry() {
+        return new LoopGitPlatformRegistry();
+    }
+
+    /**
+     * 闭环门面 —— 平台侧使用闭环能力的单一入口。
+     *
+     * @param taskTableRegistry   任务表注册表；不可为 {@code null}
+     * @param gitPlatformRegistry Git 平台注册表；不可为 {@code null}
+     * @return 闭环门面
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public LoopClosureFacade loopClosureFacade(
+            LoopTaskTableRegistry taskTableRegistry,
+            LoopGitPlatformRegistry gitPlatformRegistry) {
+        return new LoopClosureFacade(taskTableRegistry, gitPlatformRegistry);
+    }
+
+    /**
+     * 装配校验器 —— 核对两条闭环端口是否真的接上了。
      *
      * <p><b>为什么校验器本身是 Bean</b>：
      * 校验发生在装配期，而装配由业务侧的装配入口触发 ——
@@ -57,20 +98,5 @@ public class LoopClosureAutoConfiguration {
             LoopTaskTableRegistry taskTableRegistry,
             LoopGitPlatformRegistry gitPlatformRegistry) {
         return new LoopAssemblyValidator(taskTableRegistry, gitPlatformRegistry);
-    }
-
-    /**
-     * 闭环门面 —— 平台侧使用闭环能力的单一入口。
-     *
-     * @param taskTableRegistry   任务表注册表；不可为 {@code null}
-     * @param gitPlatformRegistry Git 平台注册表；不可为 {@code null}
-     * @return 闭环门面
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public LoopClosureFacade loopClosureFacade(
-            LoopTaskTableRegistry taskTableRegistry,
-            LoopGitPlatformRegistry gitPlatformRegistry) {
-        return new LoopClosureFacade(taskTableRegistry, gitPlatformRegistry);
     }
 }

@@ -37,6 +37,18 @@
       <version>${project.version}</version>
     </dependency>
     <!--
+      loop：闭环的部署级端口绑定与门面。
+      starter 负责「部署配置 → 端口选型 → 闭环落点」这条链路，
+      因为它已经持有端口注册表与端口装配配置 ——
+      在别处重写一遍会让两条部署路径的端口选型行为漂移。
+      loop 不依赖 starter，因此不成环。
+    -->
+    <dependency>
+      <groupId>io.github.itaudio.agentplatform</groupId>
+      <artifactId>agent-platform-loop</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!--
       Spring Boot 自动配置：@ConfigurationProperties 与 @ConditionalOnMissingBean
       来自 spring-boot-autoconfigure；只引入 autoconfigure 而非 starter-web，
       以免把 Web 栈强加给非 Web 业务工程。

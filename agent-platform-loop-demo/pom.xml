@@ -77,6 +77,27 @@
     </dependency>
   </dependencies>
 
+  <profiles>
+    <!--
+      缺陷复现 profile —— 按需执行「预期失败」的取证用例。
+
+      <b>为什么需要它</b>：闭环要验证「用例红了 → 修复 → 原路径重跑 → 变绿」，
+      必须先有一条<b>真的会红</b>的用例。
+      默认构建把它排除（保持门禁干净），
+      闭环演练时用 {@code -Ploop-defect-repro} 显式启用。
+
+      <b>为什么固定 chromedriver 路径属性</b>：
+      本机 Chrome 已安装，Selenium Manager 去下载浏览器既慢又没必要；
+      显式指定驱动可让演练脚本的行为可预测。
+    -->
+    <profile>
+      <id>loop-defect-repro</id>
+      <properties>
+        <demo.defect.repro.excludedGroups></demo.defect.repro.excludedGroups>
+      </properties>
+    </profile>
+  </profiles>
+
   <build>
     <!--
       构建目录挪到 target 之外（Windows 环境适配）——
@@ -87,6 +108,23 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!--
+            默认构建<b>排除</b>缺陷复现用例。
+
+            <b>为什么</b>：这些用例<b>预期失败</b>——
+            它们是闭环「发现线」的取证对象，不是待修的回归失败。
+            让它们参与默认构建，会让 CI 永远红，
+            红的原因又是「故意埋的缺陷」——
+            真缺陷与假缺陷混在一起，门禁就失去了判别力。
+
+            <b>为什么用标签而不是拆模块</b>：
+            复验线要沿<b>原路径重跑同一条用例</b>，
+            拆模块会让「跑的到底是不是同一份被测代码」变得不可验证。
+            标签隔离保住了同源关系。
+          -->
+          <excludedGroups>${demo.defect.repro.excludedGroups}</excludedGroups>
+        </configuration>
       </plugin>
       <plugin>
         <groupId>org.springframework.boot</groupId>

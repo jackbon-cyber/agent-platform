@@ -47,6 +47,22 @@ final class LocalChromeDriver {
     static final String CHROMEDRIVER_PROPERTY = "demo.webdriver.chromedriver";
 
     /**
+     * 本机已安装的 chromedriver 候选路径 —— 与本仓库的本地验证环境对应。
+     *
+     * <p><b>为什么把它写进候选列表</b>：
+     * Selenium Manager 在找不到驱动时会<b>联网</b>去下载，
+     * 而那一步在受限网络里会一直等到超时（实测约 5 分钟），
+     * 表现为「测试卡住」而不是「快速失败」。
+     * 把已知路径列进来，驱动能就地命中，Manager 根本不会被触发。
+     */
+    private static final List<String> CHROMEDRIVER_BINARY_CANDIDATES = List.of(
+            "D:\\tools\\chromedriver\\chromedriver.exe",
+            "C:\\Program Files\\Google\\Chrome\\Application\\chromedriver.exe",
+            "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chromedriver.exe",
+            "/usr/local/bin/chromedriver",
+            "/usr/bin/chromedriver");
+
+    /**
      * 私有构造函数 —— 本类是工具类。
      */
     private LocalChromeDriver() {
@@ -120,16 +136,27 @@ final class LocalChromeDriver {
                 return path.toAbsolutePath().toString();
             }
         }
-        for (String candidate : List.of(
-                "C:\\Program Files\\Google\\Chrome\\Application\\chromedriver.exe",
-                "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chromedriver.exe",
-                "/usr/local/bin/chromedriver",
-                "/usr/bin/chromedriver")) {
+        for (String candidate : CHROMEDRIVER_BINARY_CANDIDATES) {
             if (new File(candidate).isFile()) {
                 return candidate;
             }
         }
         return null;
+    }
+
+    /**
+     * 判断浏览器环境是否齐备 —— Chrome 二进制与 chromedriver 都在位才算齐备。
+     *
+     * <p><b>为什么不做版本匹配校验</b>：
+     * 版本不匹配会在创建驱动时报「session not created」——
+     * 那条消息已经足够定位，
+     * 而在这里再做一次版本比对，等于把同一件事实现两遍，
+     * 两遍实现迟早会不一致。
+     *
+     * @return 齐备返回 {@code true}
+     */
+    static boolean isAvailable() {
+        return locateChromeBinary() != null && locateChromeDriver() != null;
     }
 
     /**

@@ -81,6 +81,79 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  gitea-provision:
+    # 一次性准备任务：创建管理员、令牌与仓库。
+    #
+    # <b>为什么必须是独立的一次性服务</b>：
+    # 令牌明文只在创建时返回一次，之后列表接口只给末八位。
+    # 因此令牌不能「需要时再取」，只能在准备阶段一次拿住，
+    # 再传给 platform 服务。
+    #
+    # <b>为什么不能让 platform 等一个「就绪信号」</b>：
+    # platform 启动时就要用令牌去装配 Git 平台适配器 ——
+    # 令牌晚到一步，platform 就已经降级了。
+    # 正确的依赖方向是：provision 先做完，platform 再启动。
+    image: gitea/gitea:1.22
+    container_name: loop-gitea-provision
+    depends_on:
+      gitea:
+        condition: service_healthy
+    environment:
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__server__DOMAIN: loop-gitea
+      GITEA__server__HTTP_PORT: "3000"
+      LOOP_GITEA_ADMIN_USER: ${LOOP_GITEA_ADMIN_USER:-loopadmin}
+      LOOP_GITEA_ADMIN_PASSWORD: ${LOOP_GITEA_ADMIN_PASSWORD:-LoopAdmin123!}
+      LOOP_GITEA_OWNER: ${LOOP_GITEA_OWNER:-loopadmin}
+      LOOP_GITEA_REPOSITORY: ${LOOP_GITEA_REPOSITORY:-loop-demo}
+      # <b>为什么地址要用服务名而不是 localhost</b>：
+      # 准备任务是<b>另一个容器</b> —— localhost 指向它自己，
+      # 对着自己的 3000 端口空等到超时，报错却只是「not ready in time」，
+      # 指向的方向完全不对。
+      GITEA_URL: http://gitea:3000
+    volumes:
+      # 脚本只读挂载 —— 准备任务不改仓库代码。
+      - ../scripts/gitea-provision.sh:/provision/gitea-provision.sh:ro
+      # <b>为什么必须挂 Gitea 的数据卷</b>：
+      # Gitea 用 SQLite，数据库文件就在 /data 里。
+      # 不共享这个卷，CLI 看到的是一个<b>空的</b>数据库 ——
+      # 管理员账号会建在另一个库里，真正的 Gitea 那边根本没有这个账号。
+      - loop-gitea-data:/data
+      # 令牌明文通过共享卷交给 platform ——
+      # compose 无法在服务之间直接传环境变量，而令牌明文只在创建时返回一次，
+      # 因此只能由准备任务落盘、再由 platform 启动时读取。
+      - loop-gitea-token:/provision-out
+    # <b>为什么 CLI 要以 git 用户跑，但容器保持 root</b>：
+    # Gitea 拒绝以 root 运行 CLI（"not supposed to be run as root"）；
+    # 而共享卷的写权限属于 root ——
+    # 两个身份的要求正好相反。
+    # 因此容器保持 root，只把 CLI 那一步降权到 git：
+    # `su git -c` 在 Gitea 镜像里是现成可用的（gitea 容器本身也用它）。
+    # 若整容器都切到 git，令牌就写不进共享卷，报错是「Permission denied」，
+    # 指向权限而不是「身份配错了」。
+    # 用同一个镜像里的 gitea CLI 与 curl。
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        echo "--- waiting for gitea api ---"
+        i=0
+        until wget --spider -q "$${GITEA_URL}/api/healthz" 2>/dev/null; do
+          i=`expr $$i + 1`
+          if [ $$i -gt 60 ]; then echo "gitea api not ready in time" >&2; exit 1; fi
+          sleep 2
+        done
+        echo "--- provisioning ---"
+        sh /provision/gitea-provision.sh "$${LOOP_GITEA_ADMIN_USER}" "$${LOOP_GITEA_ADMIN_PASSWORD}" "$${LOOP_GITEA_OWNER}" "$${LOOP_GITEA_REPOSITORY}" | tee /tmp/provision-output.txt
+        # <b>为什么把令牌单独落到共享卷</b>：
+        # compose 无法在服务之间直接传环境变量，
+        # 而令牌明文只在创建时返回一次 —— 不能靠「需要时再取」得到。
+        grep '^LOOP_GITEA_TOKEN=' /tmp/provision-output.txt > /provision-out/token.env
+        echo "--- provisioning done ---"
+    restart: "no"
+
   loop-demo:
     build:
       context: ../..
@@ -114,6 +187,11 @@ services:
         condition: service_healthy
       loop-demo:
         condition: service_healthy
+      # 令牌必须在 platform 启动<b>之前</b>就位 ——
+      # platform 启动时就要用它装配 Git 平台适配器，
+      # 令牌晚到一步，platform 就已经降级了（且不报错）。
+      gitea-provision:
+        condition: service_completed_successfully
     environment:
       AGENT_PLATFORM_LOOP_ENABLED: "true"
       # 任务表用 PostgreSQL —— 生产形态。
@@ -125,12 +203,37 @@ services:
       # Git 平台用 Gitea —— 本地验证形态。
       AGENT_PLATFORM_LOOP_GIT_PLATFORM_IMPLEMENTATION: loop.git.platform.gitea
       AGENT_PLATFORM_LOOP_GITEA_BASE_URI: http://gitea:3000
-      AGENT_PLATFORM_LOOP_GITEA_API_KEY: ${LOOP_GITEA_TOKEN:-}
-      AGENT_PLATFORM_LOOP_GITEA_OWNER: ${LOOP_GITEA_OWNER:-loop}
+      # 令牌不写死在编排文件里 —— 它由准备任务生成，只在共享卷里存在。
+      # 启动时由入口脚本读出并注入（见 entrypoint）。
+      AGENT_PLATFORM_LOOP_GITEA_OWNER: ${LOOP_GITEA_OWNER:-loopadmin}
       AGENT_PLATFORM_LOOP_GITEA_REPOSITORY: ${LOOP_GITEA_REPOSITORY:-loop-demo}
       AGENT_PLATFORM_PORT: "8080"
+    volumes:
+      # 读取准备任务产出的令牌。
+      - loop-gitea-token:/provision-out:ro
     ports:
       - "8080:8080"
+    # <b>为什么覆盖镜像的 entrypoint</b>：
+    # 令牌明文只在创建时返回一次，必须由准备任务落盘到共享卷、
+    # 再在 platform 启动时读出注入 ——
+    # compose 没有「服务之间传环境变量」的能力，
+    # 而把令牌写进编排文件等于把它提交进仓库。
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        # <b>为什么读不到就失败</b>：
+        # 令牌缺失时平台会走降级实现，而降级是「合法」的部署形态 ——
+        # 平台不会报错，「编排跑通了」与「闭环真的接了 Git 平台」就成了两件事。
+        if [ -f /provision-out/token.env ]; then
+          . /provision-out/token.env
+          echo "--- gitea token loaded ---"
+        else
+          echo "gitea token not found in /provision-out/token.env" >&2
+          exit 1
+        fi
+        export AGENT_PLATFORM_LOOP_GITEA_API_KEY="$${LOOP_GITEA_TOKEN}"
+        exec java $${JAVA_OPTS} -jar /app/app.jar
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/actuator/health/readiness"]
       interval: 10s
@@ -142,3 +245,4 @@ services:
 volumes:
   loop-postgres-data:
   loop-gitea-data:
+  loop-gitea-token:

@@ -31,6 +31,12 @@
 .PARAMETER SkipCompose
     跳过 docker compose 启动 —— 用于「编排已在运行」的复跑场景。
 
+.PARAMETER SkipComposeProvisioning
+    跳过 Gitea 准备任务 —— 仅用于调试编排本身。
+    <b>正常复跑不要加这个开关</b>：准备任务会重建访问令牌，
+    而令牌明文只在创建时返回一次 ——
+    跳过后 platform 拿到的仍是上一次的令牌。
+
 .EXAMPLE
     pwsh -File agent-platform-loop-demo/scripts/verify-loop-closure.ps1
 #>
@@ -236,12 +242,17 @@ function New-VerifyEvidence {
 # =====================================================================================
 
 if (-not $SkipCompose) {
-    Write-Step "启动最小编排（postgres + gitea + demo + platform）"
+    Write-Step "启动最小编排（postgres + gitea + gitea-provision + demo + platform）"
     $composeFile = Join-Path $PSScriptRoot "..\docker\loop-verify.compose.yml"
     if (-not (Test-Path $composeFile)) {
         throw "找不到编排文件: $composeFile"
     }
-    docker compose -f $composeFile up -d --wait
+    # <b>为什么不用 --wait</b>：
+    # --wait 会等所有服务「健康或退出」，而 platform 在受限内存机器上
+    # 可能要两三分钟才启动完 —— 等等待窗口的判定更可靠：
+    # 由下面的「等待平台与被测应用就绪」环节负责，
+    # 它的超时窗口更宽，且给出的是「哪个没就绪」而不是「编排起不来」。
+    docker compose -f $composeFile up -d
     if ($LASTEXITCODE -ne 0) {
         throw "docker compose 启动失败，退出码 $LASTEXITCODE"
     }
@@ -255,7 +266,16 @@ if (-not $SkipCompose) {
 # =====================================================================================
 
 Write-Step "等待平台与被测应用就绪"
-$deadline = (Get-Date).AddMinutes(5)
+# <b>为什么是 10 分钟而不是 5 分钟</b>：
+# 在内存受限的机器上（本机总内存 8GB，容器里两个 JVM），
+# 被测应用实测启动耗时 145 秒、平台 127 秒 ——
+# 而两个 JVM 是<b>同时</b>抢内存的，最坏情况叠加。
+# 5 分钟的窗口在实测中已经贴边，10 分钟留出余量。
+# <b>为什么不用容器的 healthcheck 来等</b>：
+# healthcheck 的 retries 与 start_period 是按「服务自身进程启动」设的，
+# 不反映「能不能对外提供接口」——
+# 真正对外可用还得靠这里的探测。
+$deadline = (Get-Date).AddMinutes(10)
 $platformReady = $false
 $demoReady = $false
 while ((Get-Date) -lt $deadline) {
@@ -283,10 +303,10 @@ while ((Get-Date) -lt $deadline) {
     Start-Sleep -Seconds 3
 }
 if (-not $platformReady) {
-    throw "平台在 5 分钟内未就绪: $PlatformUrl"
+    throw "平台在 10 分钟内未就绪: $PlatformUrl"
 }
 if (-not $demoReady) {
-    throw "被测应用在 5 分钟内未就绪: $DemoUrl"
+    throw "被测应用在 10 分钟内未就绪: $DemoUrl"
 }
 Write-Ok "平台与被测应用均已就绪"
 

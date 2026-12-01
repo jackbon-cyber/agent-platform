@@ -110,5 +110,14 @@ jobs:
       # 真实拉起 Kafka / RocketMQ / pgvector 容器做契约测试。
       # 这三个 broker 同时跑需要不少内存 —— 因此单独成一个 job，
       # 不与单元测试抢资源（那正是本地 OOM 的成因）。
+      #
+      # 为什么是 -Dsurefire.failIfNoSpecifiedTests=false 而不是 -DfailIfNoTests=false：
+      # 反应堆里大部分模块没有 *IntegrationTest 类（集成测试集中在 adapter 模块）。
+      # 这两个参数管的是不同的事：
+      #   -DfailIfNoTests=false                  → 「本模块一个测试都没有」时不失败；
+      #   -Dsurefire.failIfNoSpecifiedTests=false → 「按指定模式筛不出」测试时不失败。
+      # 本场景是后者（模式匹配不上），用前者无效 —— 构建会在第一个不含集成测试的模块上
+      # 以「No tests matching pattern」失败，集成测试一个都跑不到。
+      # 这个缺陷只在该 job 被手动触发时暴露：默认的 push 流程不跑它。
       - name: 运行容器集成测试
-        run: mvn -B verify -Dtest='*IntegrationTest' -DfailIfNoTests=false
+        run: mvn -B verify -Dtest='*IntegrationTest' -Dsurefire.failIfNoSpecifiedTests=false

@@ -213,21 +213,6 @@ public final class RocketMqMessageBus implements MessageBusPort, java.io.Closeab
     private final Map<String, Map<MessageQueue, Long>> instanceStartOffsets = new ConcurrentHashMap<>();
 
     /**
-     * 主题标识 → 已分配但<b>尚未定位</b>的队列。
-     *
-     * <p><b>为什么需要延迟定位</b>：
-     * RocketMQ 的 {@code seek} 内部会向 broker 查询队列的最小位点做校验，
-     * 这需要客户端与该队列所在 broker 的连接已经建立，
-     * 而连接在<b>第一次拉取</b>时才建立。
-     * 刚分配完就定位会得到「Invoke Broker[...] exception」。
-     *
-     * <p>因此这里先记下待定位的队列，
-     * 由 {@link #positionPendingQueues} 在首次拉取后完成定位 ——
-     * 那时连接已经建立，定位才能成功。
-     */
-    private final Map<String, List<MessageQueue>> pendingPositionQueues = new ConcurrentHashMap<>();
-
-    /**
      * 消费组标识 —— 按<b>主题</b>固定，形如 {@code agent-platform-bus-<主题>}。
      *
      * <p><b>为什么主题标识要先净化</b>：
@@ -484,24 +469,30 @@ public final class RocketMqMessageBus implements MessageBusPort, java.io.Closeab
         Map<MessageQueue, Long> fetchedOffsets = new HashMap<>();
         long deadline = System.nanoTime() + timeout.toNanos();
         try {
-            // 【为什么首次拉取要分两段】
-            // 定位（{@code seek}）需要客户端与 broker 之间<b>已建立队列连接</b>，
-            // 而这条连接是在第一次拉取时建立的。
-            // 但第一次拉取<b>会顺带把消息取走</b> ——
-            // 若定位失败，这些消息就被「取走却没交付」，
-            // 表现为「消息发出去了却读不到」。
+            // 【为什么必须「先定位、再拉取」，而不是「先拉取、再定位、丢弃第一批」】
             //
-            // 因此这里分两段：
-            // 第一段只<b>建立连接</b>，取回的消息一律丢弃；
-            // 紧接着定位，把位点拨回正确的起点；
-            // 第二段重新拉取 —— 此时起点已经正确。
+            // 曾经的实现是「先拉一次建立连接、把取回的消息丢弃、再定位、再重拉」。
+            // 它的前提假设是「{@code seek} 是纯本地操作，不与 broker 通信」——
+            // 而这个假设是<b>错的</b>。RocketMQ 的 {@code seek} 内部会向 broker
+            // 查询该队列的最小与最大位点来校验目标位点，
+            // 并且<b>会中断正在进行的拉取任务</b>、以新的位点重新拉起。
             //
-            // 【为什么丢弃而不是直接用第一段的结果】
-            // 第一段取回的是「从默认起点开始」的消息，
-            // 很可能包含「本实例不该读」的历史消息。
-            // 丢弃它们靠「定位后重拉」补齐，
-            // 比「猜哪些该丢哪些该留」可靠得多。
-            boolean positioned = false;
+            // 于是「先拉取、再定位」就成了一次<b>竞态</b>：
+            // 被中断的拉取任务可能<b>已经把消息取走</b>，
+            // 而那次拉取的结果又被丢弃 ——
+            // 消息就此丢失，症状是「消息发出去了却读不到」。
+            // 这个缺陷<b>时隐时现</b>：取决于中断与拉取完成的先后，
+            // 因此本地与 CI 上都是<b>偶发</b>失败。
+            //
+            // 现在改为「<b>先定位、再拉取</b>」——
+            // 与 Kafka 侧的做法一致（那边是 assign 之后立刻 seek，然后正常 poll）：
+            // 定位在任何拉取发生<b>之前</b>完成，
+            // 位点从一开始就是对的，<b>不存在需要丢弃的那一批</b>。
+            //
+            // 【为什么定位放在建消费者时而不是这里】
+            // 定位需要「队列已被分配」—— 分配发生在建消费者时，
+            // 且定位已在<b>任何拉取发生之前</b>完成（见 {@code assignQueuesWithRetry}）。
+            // 这里无需再定位一次。
             while (messages.size() < max) {
                 long remaining = deadline - System.nanoTime();
                 if (remaining <= 0L) {
@@ -509,12 +500,6 @@ public final class RocketMqMessageBus implements MessageBusPort, java.io.Closeab
                 }
                 long waitMillis = Math.min(remaining / 1_000_000L + 1L, PULL_WAIT_MILLIS);
                 List<MessageExt> fetched = consumer.poll(waitMillis);
-                if (!positioned) {
-                    // 第一段 —— 只为建立连接，取回的消息丢弃。
-                    positionPendingQueues(consumer, brokerTopicOf(topic));
-                    positioned = true;
-                    continue;
-                }
                 for (MessageExt raw : fetched) {
                     MessageQueue queue = new MessageQueue(
                             raw.getTopic(), raw.getBrokerName(), raw.getQueueId());
@@ -733,26 +718,37 @@ public final class RocketMqMessageBus implements MessageBusPort, java.io.Closeab
                     break;
                 }
                 consumer.assign(queues);
-                // 【为什么定位不在这里做】
-                // {@code seek} 内部会向 broker 查询队列的最小位点来做校验，
-                // 而这条查询走的是<b>管理通道</b> ——
-                // 需要客户端与该队列所在 broker 的连接已经建立。
+                // 【为什么定位在这里做，而不是推迟到首次拉取之后】
                 //
-                // 刚 {@code assign} 完就定位，会得到
-                // 「Invoke Broker[...] exception」——
-                // 症状是「消费者建起来了却读不了消息」，
-                // 与「broker 挂了」难以区分。
+                // 曾经的实现把定位推迟到「首次拉取之后」，
+                // 理由是「{@code seek} 需要与 broker 的连接已建立」。
+                // 但 {@code seek} <b>本身就要与 broker 通信</b> ——
+                // 它会查询该队列的最小与最大位点来校验目标位点，
+                // 客户端会按需建立管理通道，
+                // 因此「连接尚未建立」并不是推迟定位的理由。
                 //
-                // 因此这里只记录「待定位」的队列，
-                // 由 {@link #positionPendingQueues} 在<b>首次拉取</b>时完成定位 ——
-                // 那时连接已经建立，定位才能成功。
-                // 【为什么用 broker 侧主题名做键】
-                // 这里的 {@code topic} 已经是 broker 侧主题名，
-                // 而 {@link #poll} 传入的是端口侧主题名 ——
-                // 两者必须归一到同一个键，否则取定位队列时永远取不到，
-                // 症状是「消费者建起来了却从默认起点读」，
-                // 与「broker 挂了」难以区分。
-                pendingPositionQueues.put(topic, new ArrayList<>(queues));
+                // 而推迟到拉取之后会引入一个<b>竞态</b>：
+                // {@code seek} 会<b>中断正在进行的拉取任务</b>并以新位点重拉，
+                // 被中断的那次拉取可能<b>已经把消息取走</b>，
+                // 而那次拉取的结果又会被丢弃 ——
+                // 消息就此丢失，症状是「消息发出去了却读不到」，
+                // 且<b>时隐时现</b>（取决于中断与拉取完成的先后）。
+                //
+                // 因此改为「<b>分配完立刻定位</b>」——
+                // 与 Kafka 侧的做法一致（那边是 assign 之后立刻 seek，然后正常 poll）：
+                // 定位发生在<b>任何拉取之前</b>，
+                // 位点从一开始就是对的，不存在需要丢弃的那一批。
+                //
+                // 【为什么定位失败要如实抛出而不重试】
+                // 定位失败意味着「起点算错了」——
+                // 继续拉取会把不该读的消息交付出去，那比直接失败更糟。
+                // 而客户端无法区分两类失败：
+                // 位点被 broker 判为非法（<b>永久性</b>），
+                // 或查询队列位点时连接异常（<b>瞬时性</b>）。
+                // 「永久性失败被反复重试」会把整个订阅超时窗口耗光，
+                // 最终仍以「主题不存在」收场，把真实原因彻底掩盖。
+                // 因此这里<b>选择如实失败</b>：宁可报错，也不让起点算错。
+                positionAtInstanceStart(consumer, queues);
                 return true;
             } catch (org.apache.rocketmq.client.exception.MQClientException exception) {
                 lastFailure = exception;
@@ -837,34 +833,19 @@ public final class RocketMqMessageBus implements MessageBusPort, java.io.Closeab
         });
     }
 
+
     /**
-     * 把「已分配但尚未定位」的队列定位到本实例诞生点。
+     * 把消费者定位到「本实例诞生点」—— 对该主题的<b>全部</b>队列逐条定位。
      *
-     * <p><b>为什么在首次拉取之后调用</b>：
-     * {@code seek} 内部会向 broker 查询队列的最小位点做校验，
-     * 而这条查询需要客户端与该队列所在 broker 的连接已经建立 ——
-     * 连接在第一次拉取时才建立。
-     *
-     * <p><b>为什么用 remove 原子地摘走待定位队列</b>：
-     * 同一主题可能被多线程并发 poll。
-     * 若两个线程同时定位，同一条队列会被 seek 两次 ——
-     * 第二次 seek 会把第一次已经推进的位点<b>退回</b>，
-     * 症状是「消息被重复投递」。
-     * {@code remove} 保证只有拿到队列的那个线程负责定位。
-     *
-     * <p><b>为什么定位失败不吞掉异常</b>：
-     * 定位失败意味着「起点算错了」，
-     * 继续拉取会把不该读的消息交付出去 ——
-     * 那比直接失败更糟。异常照常抛出，让调用方知道出了事。
+     * <p><b>为什么逐条定位而不是只定位一条</b>：
+     * RocketMQ 把消息分散到多条队列上，
+     * 而 {@code seek} 的参数是<b>某一条队列</b>上的位点。
+     * 漏掉任何一条队列，它上面的消息就<b>永远读不到</b>。
      *
      * @param consumer 消费者
-     * @param topic    主题标识
+     * @param queues   已分配的队列
      */
-    private void positionPendingQueues(DefaultLitePullConsumer consumer, String topic) {
-        List<MessageQueue> queues = pendingPositionQueues.remove(topic);
-        if (queues == null || queues.isEmpty()) {
-            return;
-        }
+    private void positionAtInstanceStart(DefaultLitePullConsumer consumer, List<MessageQueue> queues) {
         for (MessageQueue queue : queues) {
             positionAtInstanceStart(consumer, queue);
         }
@@ -882,12 +863,20 @@ public final class RocketMqMessageBus implements MessageBusPort, java.io.Closeab
      * 破坏「新实例在语义上是空的」这个前提。
      *
      * <p><b>为什么不用 {@code seekToEnd}</b>：
-     * {@code seekToEnd} 内部会去 broker 查队列末端，
-     * 而消费者的 broker 连接此时<b>还没建立</b> ——
-     * 表现为「Invoke Broker[...] exception」。
-     * 而 {@code seek(queue, offset)} 是<b>纯本地</b>操作 ——
-     * 它只更新客户端的位点存储，不与 broker 通信。
-     * 因此这里统一把目标位点<b>算出来</b>，再用本地 {@code seek} 落位。
+     * {@code seekToEnd} 的语义是「定位到<b>队列末端</b>」——
+     * 它需要额外查询队列末端才能算出目标位点，
+     * 而「目标位点」在<b>本实例是主题创建者</b>时是<b>已知的</b>（队首），
+     * 在<b>不是创建者</b>时是「已提交位点」——
+     * 两者都不需要「查末端」这一步。
+     * 因此这里统一把目标位点<b>算出来</b>，再用 {@code seek(queue, offset)} 落位。
+     *
+     * <p><b>为什么这里说「算出来」而不是「查出来」</b>：
+     * {@code seek} 本身<b>会</b>与 broker 通信 ——
+     * 它要查询该队列的最小与最大位点来校验目标位点是否合法。
+     * 这一点是本实现早前版本的前提假设被推翻的地方：
+     * 当时以为「{@code seek} 是纯本地操作」，
+     * 于是把定位推迟到首次拉取之后，
+     * 结果引入了「拉取与定位互相打断」的竞态（详见 {@link #poll}）。
      *
      * @param consumer 消费者
      * @param queue    队列

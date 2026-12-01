@@ -34,6 +34,24 @@ import org.junit.jupiter.api.Test;
  */
 class McpTransportTest {
 
+    /**
+     * STDIO 连接的初始化超时（毫秒）。
+     *
+     * <p><b>为什么给得宽</b>：STDIO 传输每次都要<b>拉起一个 JVM 子进程</b>，
+     * 而在 CI 上单元测试还要与容器集成测试（Docker / Kafka / RocketMQ）
+     * <b>并行抢占 CPU 与磁盘</b> —— 子进程启动本身可能耗时数十秒。
+     * 超时值若定得太紧，<b>健康的一次运行也会被判成失败</b>：
+     * 这类「偶发失败」比真缺陷更难查 ——
+     * 它把与被测行为毫无关系的负载波动，伪装成「MCP 客户端有问题」。
+     * 本用例真正要验证的是「握手 / 列举 / 调用」的协议行为，不是性能。
+     */
+    private static final long STDIO_CONNECT_TIMEOUT_MILLIS = 60_000L;
+
+    /**
+     * STDIO 后续调用的超时（毫秒）—— 与初始化同一量级，理由相同。
+     */
+    private static final long STDIO_CALL_TIMEOUT_MILLIS = 60_000L;
+
     /** 本地 HTTP 服务。 */
     private HttpServer server;
 
@@ -170,7 +188,7 @@ class McpTransportTest {
         StdioMcpClient client = new StdioMcpClient("acme");
         McpServerSpec spec = new McpServerSpec(
                 "acme", command, McpTransport.STDIO, true, "ns",
-                Map.of(), Map.of(), 5000L, 10000L);
+                Map.of(), Map.of(), STDIO_CONNECT_TIMEOUT_MILLIS, STDIO_CALL_TIMEOUT_MILLIS);
 
         client.connect(spec);
 
@@ -233,7 +251,7 @@ class McpTransportTest {
         StdioMcpClient client = new StdioMcpClient("acme");
         McpServerSpec spec = new McpServerSpec(
                 "acme", command, McpTransport.STDIO, true, "ns",
-                Map.of(), Map.of(), 5000L, 10000L);
+                Map.of(), Map.of(), STDIO_CONNECT_TIMEOUT_MILLIS, STDIO_CALL_TIMEOUT_MILLIS);
 
         client.connect(spec);
 

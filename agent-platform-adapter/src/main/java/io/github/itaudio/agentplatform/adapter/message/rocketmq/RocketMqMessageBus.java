@@ -722,10 +722,10 @@ public final class RocketMqMessageBus implements MessageBusPort, java.io.Closeab
                 //
                 // 曾经的实现把定位推迟到「首次拉取之后」，
                 // 理由是「{@code seek} 需要与 broker 的连接已建立」。
-                // 但 {@code seek} <b>本身就要与 broker 通信</b> ——
+                // 而 {@code seek} <b>本身就要与 broker 通信</b> ——
                 // 它会查询该队列的最小与最大位点来校验目标位点，
-                // 客户端会按需建立管理通道，
-                // 因此「连接尚未建立」并不是推迟定位的理由。
+                // 因此「连接尚未建立」确实是个问题 ——
+                // 只是它<b>不是推迟定位的理由</b>，而是<b>需要重试</b>。
                 //
                 // 而推迟到拉取之后会引入一个<b>竞态</b>：
                 // {@code seek} 会<b>中断正在进行的拉取任务</b>并以新位点重拉，
@@ -739,16 +739,12 @@ public final class RocketMqMessageBus implements MessageBusPort, java.io.Closeab
                 // 定位发生在<b>任何拉取之前</b>，
                 // 位点从一开始就是对的，不存在需要丢弃的那一批。
                 //
-                // 【为什么定位失败要如实抛出而不重试】
-                // 定位失败意味着「起点算错了」——
-                // 继续拉取会把不该读的消息交付出去，那比直接失败更糟。
-                // 而客户端无法区分两类失败：
-                // 位点被 broker 判为非法（<b>永久性</b>），
-                // 或查询队列位点时连接异常（<b>瞬时性</b>）。
-                // 「永久性失败被反复重试」会把整个订阅超时窗口耗光，
-                // 最终仍以「主题不存在」收场，把真实原因彻底掩盖。
-                // 因此这里<b>选择如实失败</b>：宁可报错，也不让起点算错。
-                positionAtInstanceStart(consumer, queues);
+                // 【为什么定位失败可以安全地重试】
+                // 因为此刻<b>还没有发生任何拉取</b> ——
+                // 没有消息被取走，重试不会造成任何丢失。
+                // 这正是「先定位、再拉取」相对「先拉取、再定位」的根本优势：
+                // 前者的失败可以靠重试解决，后者的失败无法挽回。
+                positionWithRetry(consumer, queues);
                 return true;
             } catch (org.apache.rocketmq.client.exception.MQClientException exception) {
                 lastFailure = exception;
@@ -833,6 +829,58 @@ public final class RocketMqMessageBus implements MessageBusPort, java.io.Closeab
         });
     }
 
+
+    /**
+     * 把消费者定位到「本实例诞生点」—— 定位失败时在窗口内重试。
+     *
+     * <p><b>为什么定位需要重试</b>：
+     * {@code seek} 会向 broker 查询该队列的最小与最大位点来校验目标位点，
+     * 而<b>主题刚创建、broker 尚在同步路由</b>时，
+     * 这条查询可能暂时失败 —— 报「Invoke Broker[...] exception」。
+     * 这时<b>直接失败</b>会让「发布后立刻取消息」这条正常路径被误伤，
+     * 而<b>重试</b>能在窗口内自愈。
+     *
+     * <p><b>为什么重试是安全的</b>：
+     * 定位发生在<b>任何拉取之前</b> ——
+     * 没有消息被取走，重试不会造成任何丢失。
+     * 这正是「先定位、再拉取」相对「先拉取、再定位」的根本优势：
+     * 前者的失败可以靠重试解决，后者的失败<b>无法挽回</b>。
+     *
+     * <p><b>为什么用与订阅同一个窗口</b>：
+     * 两者面对的是同一类问题 —— 「broker 还没准备好」。
+     * 用同一个窗口意味着「分配」与「定位」共享同一段时间预算，
+     * 不会因为多等一轮而让订阅整体变慢。
+     *
+     * @param consumer 消费者
+     * @param queues   已分配的队列
+     * @throws MessageBusException 定位在超时窗口内始终失败时抛出
+     */
+    private void positionWithRetry(DefaultLitePullConsumer consumer, List<MessageQueue> queues) {
+        long deadline = System.nanoTime() + SUBSCRIBE_TIMEOUT.toNanos();
+        RuntimeException lastFailure = null;
+        while (true) {
+            try {
+                positionAtInstanceStart(consumer, queues);
+                return;
+            } catch (MessageBusException exception) {
+                lastFailure = exception;
+            }
+            if (System.nanoTime() >= deadline) {
+                break;
+            }
+            sleepQuietly(SUBSCRIBE_RETRY_INTERVAL);
+        }
+        // 定位在窗口内始终失败 —— 如实上抛，让调用方知道「起点没落定」。
+        //
+        // 【为什么不能用「当主题不存在」收场】
+        // 主题确实存在（队列都分配到了），失败的是<b>位点查询</b>。
+        // 若把它归入「主题不存在」，真实原因会被彻底掩盖 ——
+        // 症状会变成「取消息永远取不到」，与「broker 查询失败」毫无相似之处。
+        throw new MessageBusException(
+                "消息总线 " + IMPLEMENTATION_ID + " 定位主题 " + queues.get(0).getTopic()
+                        + " 的消费位点在超时窗口内始终失败: " + lastFailure.getMessage(),
+                lastFailure);
+    }
 
     /**
      * 把消费者定位到「本实例诞生点」—— 对该主题的<b>全部</b>队列逐条定位。

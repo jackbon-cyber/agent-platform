@@ -95,21 +95,24 @@
 - Create: `agent-platform-spi/src/main/java/io/github/itaudio/agentplatform/spi/mindstate/ProvenancePort.java`
 - Create: `agent-platform-spi/src/main/java/io/github/itaudio/agentplatform/spi/mindstate/IntentReasoningPort.java`
 - Create: `agent-platform-spi/src/main/java/io/github/itaudio/agentplatform/spi/mindstate/ReasonedIntent.java`
-- Create: `agent-platform-spi/src/main/java/io/github/itaudio/agentplatform/spi/mindstate/MindStateCapabilityDescriptor.java`（枚举）
 - Test: `agent-platform-spi/src/test/java/io/github/itaudio/agentplatform/spi/mindstate/MindStateContractShapeTest.java`
 
+> **修订（Task 1 审查后）**：原计划的 `MindStateCapabilityDescriptor`（枚举）**已删除**。能力键名改为**端口接口上的 `String` 常量** —— 服从仓库既有惯例（`PortCapability.java:14-17` 明写「键名须为常量… 禁止在调用方散落字面量」，且 12 个既有端口全部如此声明），不为新端口另立第二套键词汇表。详见 ledger 的 Task 1 裁决。
+
 **Interfaces:**
-- Consumes: `io.github.itaudio.agentplatform.spi.port.CapabilityAware`（提供 `PortCapability capability()`）、`io.github.itaudio.agentplatform.spi.port.PortCapability`（常量 `VECTOR_DIMENSION`、`DEGRADED`）、`io.github.itaudio.agentplatform.spi.memory.ScopeResolver`（作用域来源，参照 `SemanticMemoryStorePort` 的零作用域入参惯例）
+- Consumes: `io.github.itaudio.agentplatform.spi.port.CapabilityAware`（提供 `PortCapability capability()`）、`io.github.itaudio.agentplatform.spi.port.PortCapability`（常量 `VECTOR_DIMENSION`、`DEGRADED`）
 - Produces:
   - `MindStatePort.PORT_ID = "memory.mindstate"`
   - `ProvenancePort.PORT_ID = "memory.provenance"`
   - `IntentReasoningPort.PORT_ID = "memory.intent"`
   - `MindStateRecord(String id, String tenantId, String ownerKey, String dimension, String value, double confidence, Instant createdAt, boolean corrected)`
-  - `MindStateDimension` 枚举：`EMOTION`、`RELATIONSHIP`、`PREFERENCE`、`TURNING_POINT`、`TRUST`
+  - `MindStateDimension` 枚举：`EMOTION`、`RELATIONSHIP`、`PREFERENCE`、`TURNING_POINT`、`TRUST`，每成员带 `String label()`（英文标签，如 `"emotion"`）与 `fromLabel(String)`（未知标签抛 `IllegalArgumentException`，**不静默回落**）
   - `ReasonedIntent(String intentSummary, List<String> retrievalKeywords, List<String> basisStateIds, boolean degraded)`
   - `MindStatePort` 方法：`MindStateRecord upsert(MindStateRecord record)`、`List<MindStateRecord> byDimension(String dimension)`、`Optional<MindStateRecord> find(String id)`、`List<MindStateRecord> archived(int topK)`、`boolean archive(String id)`、`boolean correct(String id, String correctedBy)`、`boolean deleteAll()`、`PortCapability capability()`
+  - `MindStatePort` 能力键常量：`SUPPORTED_DIMENSION_COUNT = "supportedDimensionCount"`、`SUPPORTS_CONFIDENCE_UPDATE = "supportsConfidenceUpdate"`、`SUPPORTS_EVIDENCE_RECOMPUTATION = "supportsEvidenceRecomputation"`、`DEGRADED = PortCapability.DEGRADED`
   - `ProvenancePort` 方法：`void link(String stateId, String evidenceId)`、`void unlink(String evidenceId)`、`List<String> evidenceIdsOf(String stateId)`、`List<String> stateIdsOf(String evidenceId)`
-  - `IntentReasoningPort` 方法：`ReasonedIntent reason(String currentContext, String persona, List<MindStateRecord> accessibleStates, Instant now)`、`PortCapability capability()`
+  - `IntentReasoningPort` 方法：`Optional<ReasonedIntent> reason(String currentContext, String persona, List<MindStateRecord> accessibleStates, Instant now)`、`PortCapability capability()`
+  - `IntentReasoningPort` 能力键常量：`PRODUCES_STRUCTURED_INTENT = "producesStructuredIntent"`、`SUPPORTS_BASIS_ANNOTATION = "supportsBasisAnnotation"`、`REASONING_COST_LEVEL = "reasoningCostLevel"`、`DEGRADED = PortCapability.DEGRADED`
 
 - [ ] **Step 1: 写失败测试**
 
@@ -145,6 +148,28 @@ void dimensionsCoverCoreFacets() {
 }
 ```
 
+**失败路径测试（同文件，必须有 —— Global Constraints 要求「happy path + 至少一条失败路径」）**：
+
+```java
+@Test
+@DisplayName("契约 心智状态记录拒绝非法输入")
+void mindStateRecordRejectsInvalidInput() {
+    assertThatThrownBy(() -> new MindStateRecord("  ", "t", "o", "emotion", "v", 0.5d, Instant.now(), false))
+            .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new MindStateRecord("id", "t", "o", "emotion", "v", 1.5d, Instant.now(), false))
+            .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new MindStateRecord("id", "t", "o", "emotion", "v", Double.NaN, Instant.now(), false))
+            .isInstanceOf(IllegalArgumentException.class);
+}
+
+@Test
+@DisplayName("契约 无依据的意图不可表示 —— 空依据被拒")
+void intentWithoutBasisIsRejected() {
+    assertThatThrownBy(() -> new ReasonedIntent("意图", List.of("词"), List.of(), false))
+            .isInstanceOf(IllegalArgumentException.class);
+}
+```
+
 - [ ] **Step 2: 跑测试确认失败**
 
 Run: `mvn -B test -o -pl agent-platform-spi -Dtest=MindStateContractShapeTest`
@@ -152,14 +177,16 @@ Expected: FAIL —— 编译错误「找不到符号 MindStatePort」
 
 - [ ] **Step 3: 实现契约**
 
-创建上述 7 个文件。要点：
+创建上述 6 个文件。要点：
 
-- `MindStateRecord` 用 `record`，字段顺序与括号内**逐字一致**：`String id, String tenantId, String ownerKey, String dimension, String value, double confidence, Instant createdAt, boolean corrected`。紧凑构造器中：空白 `id`/`dimension`/`value` 抛 `IllegalArgumentException`；`confidence` 必须落在 `[0.0, 1.0]` 否则抛 `IllegalArgumentException`；`tenantId`/`ownerKey` 空白回落到 `"default"`（常量 `DEFAULT_TENANT_ID` / `DEFAULT_OWNER_KEY`）。
-- `MindStatePort` **不得**有「按指定主体检索」的方法 —— 作用域由实现内部经 `ScopeResolver` 取得并强制过滤（与 `SemanticMemoryStorePort` 同一口径）。
-- `IntentReasoningPort.reason(...)` 的 `accessibleStates` 是**入参**（实现不自己读存储），`now` 是**入参**（用于时间截断），以便实现可测。
-- `ReasonedIntent` 的 `retrievalKeywords` 与 `basisStateIds` 在紧凑构造器中过滤掉空白项；两者**不得**为 `null`（为 `null` 时视为空列表）。
-- `MindStateDimension` 每个枚举成员带一个 `String label`（英文标签，如 `"emotion"`），供存储层按维度分组。
-- 全部 7 个类只 import JDK 类型与 `io.github.itaudio.agentplatform.spi.port.*`。
+- `MindStateRecord` 用 `record`，字段顺序与括号内**逐字一致**：`String id, String tenantId, String ownerKey, String dimension, String value, double confidence, Instant createdAt, boolean corrected`。紧凑构造器中：空白 `id`/`dimension`/`value` 抛 `IllegalArgumentException`；`confidence` 必须落在 `[0.0, 1.0]`（`NaN` 亦拒）否则抛 `IllegalArgumentException`；`createdAt` 为 `null` 抛 `IllegalArgumentException`；`tenantId`/`ownerKey` 空白回落到 `"default"`（常量 `DEFAULT_TENANT_ID` / `DEFAULT_OWNER_KEY`）。
+- `MindStatePort` **不得**有「按指定主体检索」的方法 —— 作用域由实现内部经存储层的作用域解析取得并强制过滤（与 `SemanticMemoryStorePort` 同一口径）。
+- `MindStatePort.byDimension(String dimension)` 的契约文本**必须**明写：实现 SHALL 经 `MindStateDimension.fromLabel` 解析标签，未知标签 SHALL 抛 `IllegalArgumentException`，SHALL NOT 返回空列表冒充「该维度无记录」。
+- `ReasonedIntent` 的 `retrievalKeywords` 与 `basisStateIds` 在紧凑构造器中过滤掉空白项；两者**不得**为 `null`（为 `null` 时视为空列表）；**`basisStateIds` 为空时抛 `IllegalArgumentException`** —— 「无依据的意图」在契约层不可表示。
+- `IntentReasoningPort.reason(...)` 返回 **`Optional<ReasonedIntent>`**：`accessibleStates` 为空（或过滤时间截断后无可用状态）时返回 `Optional.empty()` —— 这是「没有意图」，不是「无依据的意图」。`accessibleStates` 与 `now` 是**入参**（实现不自己读存储），以便实现可测。
+- `MindStateDimension` 每个枚举成员带一个 `String label`（英文标签，如 `"emotion"`），供存储层按维度分组；提供 `fromLabel(String)`，未知标签抛 `IllegalArgumentException`（**不静默回落** —— 静默回落会把状态放进错误的分组且无从诊断）。
+- **能力键名声明为端口接口上的 `String` 常量**（`MindStatePort` 与 `IntentReasoningPort` 各自声明），**不得**另建能力键枚举 —— 仓库惯例是 12 个既有端口全部如此声明，`PortCapability` 的 Javadoc 明写键名必须是平台级常量、禁止散落字面量。
+- 全部 6 个类只 import JDK 类型与 `io.github.itaudio.agentplatform.spi.port.*`。
 
 - [ ] **Step 4: 跑测试确认通过**
 
@@ -449,6 +476,7 @@ public final class IntentReasoningContract {
         degradationStateIsDeclared(fixture);
         degradedImplementationStillProducesIntent(fixture);
         degradedImplementationsMustNotDeclareVectorDimension(fixture);
+        noStatesMeansNoIntent(fixture);
     }
 }
 
@@ -460,12 +488,13 @@ public interface Fixture {
 
 各断言语义：
 
-- `intentIsStructured`：`reason(...)` 返回非 `null`，`intentSummary()` 非空白，`retrievalKeywords()` 非空。
+- `intentIsStructured`：`reason(...)` 返回的 `Optional` 有值；其 `intentSummary()` 非空白，`retrievalKeywords()` 非空。
 - `intentCarriesBasisStateIds`：给定一条状态 → 返回的 `basisStateIds()` 含该状态 id。
 - `futureStatesAreNotUsedAsBasis`：给一条 `createdAt` 在 `NOW` 之后的状态 → 其 id **不得**出现在 `basisStateIds()`。
 - `degradationStateIsDeclared`：`capability()` 的 `DEGRADED` 键必须存在。
-- `degradedImplementationStillProducesIntent`：对**降级**实现，`reason(...)` 返回的意图**不得**为 `null`，且 `intentSummary()` 非空白、`retrievalKeywords()` 非空 —— 这条正是「降级不产出空意图」的守卫。
+- `degradedImplementationStillProducesIntent`：对**降级**实现，`reason(...)` 返回的意图**不得**为空 `Optional`，且 `intentSummary()` 非空白、`retrievalKeywords()` 非空、`basisStateIds()` **非空** —— 这三条正是「降级不产出空意图」「降级不产出无依据意图」的守卫。
 - `degradedImplementationsMustNotDeclareVectorDimension`：降级实现不得声明 `VECTOR_DIMENSION`。
+- `noStatesMeansNoIntent`：`accessibleStates` 为空时 → `reason(...)` 返回 `Optional.empty()`（**不是**返回无依据的意图）。
 
 - [ ] **Step 2: 跑测试确认失败**
 
@@ -476,6 +505,7 @@ Expected: 编译失败 —— 找不到实现类
 
 `FallbackIntentReasoningAdapter`（降级）：
 - **不得**产出空意图。策略：从 `currentContext` 抽取关键词（按空白与标点切分，取长度 ≥ 2 的词，最多 8 个）作为 `retrievalKeywords`；`intentSummary` 取一句固定模板拼接上下文摘要（如 `"需要围绕当前话题回忆相关经历"`）；`basisStateIds` 取 `accessibleStates` 中**时间不晚于 `now`** 的状态的 id（最多 3 个，按 `createdAt` 倒序）
+- **无可用状态时返回 `Optional.empty()`** —— 这是「没有意图」，不是「无依据的意图」
 - `degraded` 标志置 `true`
 - `capability()`：`Map.of(PortCapability.DEGRADED, "true")`，**不得**声明 `VECTOR_DIMENSION`
 
@@ -483,6 +513,7 @@ Expected: 编译失败 —— 找不到实现类
 - 经 `ModelProviderPort` 发起一次推理，请求**结构化输出**（JSON），解析出 `intentSummary` / `retrievalKeywords` / `basisStateIds`
 - 解析失败或模型不可用 → **不得**抛异常中断调用；改为**委托** `FallbackIntentReasoningAdapter` 产出降级意图，并在返回的 `ReasonedIntent` 上标记 `degraded = true`
 - 传给模型的 `accessibleStates` **必须先过滤掉 `createdAt` 晚于 `now` 的状态**（时间截断在**调用模型之前**做，不依赖模型自觉）
+- 过滤后**无可用状态** → 直接返回 `Optional.empty()`（不调模型）
 - `capability()`：`Map.of(PortCapability.DEGRADED, "false")`
 
 - [ ] **Step 4: 写契约运行器并确认失败**
@@ -632,7 +663,9 @@ git commit -m "feat(core): wire mind state capability into assembly"
   "portIds": ["memory.mindstate", "memory.provenance", "memory.intent"],
   "confidenceRange": [0.0, 1.0],
   "provenanceBidirectional": true,
-  "timeTruncationRequired": true
+  "timeTruncationRequired": true,
+  "intentBasisRequired": true,
+  "intentReasoningReturnsOptional": true
 }
 ```
 
@@ -795,21 +828,23 @@ git commit -m "feat(voice): add mind state and provenance stores aligned to plat
 **Interfaces:**
 - Consumes: Task 8 的 `MindStateEntry`；既有 `com.company.bj.voice.cloud.reply.ReplyPhrasing`（**不适用** —— 它是措辞端口，语义不同，**不得**复用）；既有 `com.company.bj.voice.cloud.agent.EmpathySubAgent` 的模型调用形态（参照其 HTTP 客户端写法，**不得**引入新客户端类型）
 - Produces:
-  - `ReasonedIntent` record：`String intentSummary, List<String> retrievalKeywords, List<String> basisStateIds, boolean degraded`
-  - `IntentReasoner` 接口：`ReasonedIntent reason(String currentContext, String persona, List<MindStateEntry> accessibleStates, long nowMillis)`
+  - `ReasonedIntent` record：`String intentSummary, List<String> retrievalKeywords, List<String> basisStateIds, boolean degraded` —— 与底座**字段名与顺序逐字一致**；**空 `basisStateIds` 抛 `IllegalArgumentException`**（无依据的意图不可表示）
+  - `IntentReasoner` 接口：`Optional<ReasonedIntent> reason(String currentContext, String persona, List<MindStateEntry> accessibleStates, long nowMillis)` —— 返回 `Optional`（与底座 `IntentReasoningPort` 同形）：无可用状态时返回 `Optional.empty()`
   - `FallbackIntentReasoner` 无参构造
-  - `LlmIntentReasoner` 构造：`LlmIntentReasoner(ReplyPhrasing phrasing 不适用)` → 改为 `LlmIntentReasoner(java.util.function.Function<String, String> modelInvoker, String modelName)`，其中 `modelInvoker` 接收构造好的提示词、返回模型原始输出文本 —— **这样可测且不绑死客户端形态**
+  - `LlmIntentReasoner` 构造：`LlmIntentReasoner(java.util.function.Function<String, String> modelInvoker, String modelName)`，其中 `modelInvoker` 接收构造好的提示词、返回模型原始输出文本 —— **这样可测且不绑死客户端形态**
 
 **设计说明**：应用侧**不引入**新的模型客户端类型。用函数式入参（`Function<String, String>`）承载模型调用，由 `CloudBeansConfig` 在装配期注入真实实现 —— 与既有 `ReplyPhrasing` 的「模板 / 大模型」二选一形态同构。
 
 - [ ] **Step 1: 写失败测试**
 
 `IntentReasonerTest.java`：
-- `fallbackProducesStructuredIntent`：`FallbackIntentReasoner` 产出非空 `intentSummary` 与非空 `retrievalKeywords`，`degraded()` 为 `true`
+- `fallbackProducesStructuredIntent`：`FallbackIntentReasoner` 产出非空 `intentSummary` 与非空 `retrievalKeywords`，`degraded()` 为 `true`，且 `basisStateIds()` **非空**
 - `basisStateIdsExcludeFutureStates`：传入 `createdAt` 晚于 `nowMillis` 的状态 → 其 id 不在 `basisStateIds()`
+- `noStatesMeansNoIntent`：`accessibleStates` 为空 → 返回 `Optional.empty()`（**不是**无依据的意图）
 - `llmReasonerFallsBackWhenModelFails`：`modelInvoker` 抛异常 → `LlmIntentReasoner` **不抛异常**，返回 `degraded()` 为 `true` 且 `intentSummary()` 非空的意图
 - `llmReasonerParsesStructuredOutput`：`modelInvoker` 返回合法 JSON → 解析出 `intentSummary` / `retrievalKeywords` / `basisStateIds`
 - `llmReasonerRejectsNonStructuredOutput`：`modelInvoker` 返回散文 → **不**把散文当 `intentSummary` 直接透传（降级为 fallback 的结构化意图），`retrievalKeywords()` 仍非空
+- `reasonedIntentRejectsEmptyBasis`：`new ReasonedIntent("s", List.of("k"), List.of(), false)` → 抛 `IllegalArgumentException`
 
 - [ ] **Step 2: 跑测试确认失败**
 
@@ -823,9 +858,11 @@ Expected: 编译失败 —— 找不到 `IntentReasoner`
 - `intentSummary`：固定模板 + 上下文摘要（截断到 40 字）
 - `basisStateIds`：`accessibleStates` 中 `createdAt <= nowMillis` 的条目 id，最多 3 个，按 `createdAt` 倒序
 - `degraded` = `true`
+- **过滤后无可用状态 → 返回 `Optional.empty()`**
 
 `LlmIntentReasoner`：
 - **先做时间截断**（过滤 `createdAt > nowMillis` 的状态），**再**构造提示词调用 `modelInvoker`
+- **过滤后无可用状态 → 返回 `Optional.empty()`**（不调模型）
 - 解析模型输出为 JSON；解析失败 → 委托 `FallbackIntentReasoner`
 - `modelInvoker` 抛异常 → 委托 `FallbackIntentReasoner`（**不得**向上抛）
 - 解析成功 → `degraded` = `false`
@@ -873,7 +910,8 @@ git commit -m "feat(voice): add intent reasoners with structured fallback"
 
 `IntentDrivenRecallServiceTest.java`：
 - `recallUsesIntentKeywordsNotUserText`：意图的 `retrievalKeywords` 与用户原话**不同** → 断言召回路径使用了意图关键词（用一个假 orchestrator 记录收到的查询串）
-- `fallbackIsRecordedWhenIntentUnavailable`：`IntentReasoner` 返回 `degraded=true` 且关键词为空 → `RecallOutcome.fallbackToUserText()` 为 `true`，**且**回退事实被记录（断言有一个可查询的降级计数或标记）
+- `fallbackIsRecordedWhenIntentUnavailable`：`IntentReasoner` 返回 `Optional.empty()`（无意图）→ `RecallOutcome.fallbackToUserText()` 为 `true`，**且**回退事实被记录（断言有一个可查询的降级计数或标记）
+- `degradedIntentAlsoFallsBackAndRecords`：`IntentReasoner` 返回 `degraded=true` 且关键词为空的意图 → 同样回退且记录
 - `candidatesCarryIntentAndStateBasis`：召回结果中每条候选可回溯到意图标识与状态标识
 - `evidenceAndStateAreDistinguishable`：结果中原始证据条目与心智状态条目可区分（用不同的标记接口判定）
 
@@ -896,8 +934,8 @@ Expected: 编译失败 —— 找不到 `IntentDrivenRecallService`
 `RecallFusion.fuseWithIntent(...)`：在既有 RRF 融合之上，把意图依据状态标识匹配的候选**提权**（乘性因子，与既有「衰减与重要度为乘性因子」的口径一致），不改变既有 `fuse` 方法。
 
 `IntentDrivenRecallService.recall(...)`：
-- 调用 `reasoner.reason(...)` 得到意图
-- 意图 `degraded` 且关键词为空 → 走既有 `orchestrator.recall(sessionId, userText, limit)`，**并**把 `fallbackToUserText` 置 `true` + **记录降级事实**（用既有日志/指标通道；若无现成指标通道，用一个 `AtomicLong` 计数器 + 日志，**不得**静默）
+- 调用 `reasoner.reason(...)` 得到 `Optional<ReasonedIntent>`
+- **`Optional.empty()`**（无意图）或意图 `degraded` 且关键词为空 → 走既有 `orchestrator.recall(sessionId, userText, limit)`，**并**把 `fallbackToUserText` 置 `true` + **记录降级事实**（用既有日志/指标通道；若无现成指标通道，用一个 `AtomicLong` 计数器 + 日志，**不得**静默）
 - 否则走 `orchestrator.recallByIntent(...)`
 
 - [ ] **Step 4: 跑测试确认通过**

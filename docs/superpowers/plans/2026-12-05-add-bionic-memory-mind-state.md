@@ -191,7 +191,7 @@ Expected: FAIL —— 编译错误「找不到符号 MindStatePort」
 - [ ] **Step 4: 跑测试确认通过**
 
 Run: `mvn -B test -o -pl agent-platform-spi -Dtest=MindStateContractShapeTest`
-Expected: PASS —— Tests run: 3, Failures: 0, Errors: 0
+Expected: PASS —— Tests run: 12, Failures: 0, Errors: 0（3 条 happy path + 9 条失败路径）
 
 - [ ] **Step 5: 提交**
 
@@ -670,6 +670,10 @@ git commit -m "feat(core): wire mind state capability into assembly"
 ```
 
 文档正文说明每个字段的语义、必填约束、作用域口径、时间截断要求、降级语义。
+
+**必须显式记录的两处平台侧形态差异**（应用侧照此对齐）：
+1. **`createdAt` 类型** —— 底座用 `java.time.Instant`，应用侧沿用既有 `MemoryRecord` 的毫秒 `long`；两者语义等价（UTC 毫秒），**字段名与顺序逐字一致**。一致性测试只断言**字段名与顺序**，不断言类型。
+2. **`MindStateRecord` 无 `scope()` 访问器** —— 与兄弟 `MemoryRecord.scope()` 形态不一致。底座契约模块不得依赖 `spi.memory`（`MemoryScope`），故不提供该访问器；**平台侧消费方直接读 `tenantId` / `ownerKey` 两个字段**。应用侧若提供 `scope()` 便利方法，不构成形态偏离（字段集仍是判据）。
 
 - [ ] **Step 2: 写失败测试**
 

@@ -36,7 +36,9 @@ import java.util.Optional;
  *
  * <p><b>能力必须如实声明</b>：装配期据此判定「所选实现是否满足智能体定义的要求」，
  * 满足不了就在<b>装配期</b>失败，而不是等到运行期表现为「状态更新悄悄没生效」。
- * 探测项见 {@link MindStateCapabilityDescriptor}。
+ * 能力维度键名见本接口上的常量
+ * （{@link #SUPPORTED_DIMENSION_COUNT}、{@link #SUPPORTS_CONFIDENCE_UPDATE}、
+ * {@link #SUPPORTS_EVIDENCE_RECOMPUTATION}、{@link #DEGRADED}）。
  *
  * <p><b>零技术栈</b>：本接口只用 JDK 类型与平台自身的端口能力类型。
  */
@@ -44,6 +46,44 @@ public interface MindStatePort extends CapabilityAware {
 
     /** 端口标识。 */
     String PORT_ID = "memory.mindstate";
+
+    /**
+     * 能力维度键名 —— 声明本实现支持的状态维度数。
+     *
+     * <p>取值为十进制字符串（如 {@code "5"}）；未声明即「没说」，不等于「不支持」。
+     */
+    String SUPPORTED_DIMENSION_COUNT = "supportedDimensionCount";
+
+    /**
+     * 能力维度键名 —— 声明本实现是否支持置信度更新。
+     *
+     * <p>取值约定为字符串 {@code "true"} / {@code "false"}。
+     * 不支持置信度更新的实现必须如实声明 {@code "false"} ——
+     * 谎称支持会让调用方以为置信度已刷新，
+     * 于是按旧置信度排序的判断仍然生效，而调用方毫不知情。
+     */
+    String SUPPORTS_CONFIDENCE_UPDATE = "supportsConfidenceUpdate";
+
+    /**
+     * 能力维度键名 —— 声明本实现是否支持按证据重算。
+     *
+     * <p>取值约定为字符串 {@code "true"} / {@code "false"}。
+     * 不支持重算的实现必须如实声明 {@code "false"} ——
+     * 谎称支持会让调用方以为原始证据被更正后，
+     * 由它推导的状态会自动重算，而旧判断会一直留在库里。
+     */
+    String SUPPORTS_EVIDENCE_RECOMPUTATION = "supportsEvidenceRecomputation";
+
+    /**
+     * 能力维度键名 —— 声明本实现是否为降级实现。
+     *
+     * <p><b>为什么指向平台级常量而不是自己定义一个字面量</b>：
+     * 降级快照与降级指标都是<b>跨端口</b>的 ——
+     * 各端口自带一份字面量，键名迟早漂移，
+     * 于是「这个实现是不是降级的」没有统一判据，
+     * 装配期与运行期各认一套，降级事实就在快照里被漏记。
+     */
+    String DEGRADED = PortCapability.DEGRADED;
 
     /**
      * 写入或更新一条心智状态。
@@ -69,12 +109,20 @@ public interface MindStatePort extends CapabilityAware {
      * <p><b>实现必须强制按当前作用域过滤</b> ——
      * 调用方没有传入过滤条件的机会，也不需要传入。
      *
+     * <p><b>实现 SHALL 经 {@link MindStateDimension#fromLabel(String)} 解析维度标签</b>：
+     * 未知标签 SHALL 抛 {@link IllegalArgumentException}，
+     * SHALL NOT 返回空列表冒充「该维度无记录」。
+     * 空列表与「标签写错了」在调用方眼里长得一模一样 ——
+     * 调用方无法区分「这个维度真的没有状态」与「我拼错了维度名」，
+     * 于是拼错的一方会静静地把状态当成不存在。
+     * 抛出来则让拼错当场暴露，而不是等到某天状态莫名其妙「丢了」。
+     *
      * <p><b>排序由实现负责</b>：结果 SHALL 按发生时间<b>倒序</b>，
      * 调用方不得依赖自行排序。
      *
-     * @param dimension 维度标签；不可为空白
+     * @param dimension 维度标签；不可为空白，且必须是已知标签
      * @return 该维度下当前作用域内的活跃状态；无命中时返回空列表
-     * @throws IllegalArgumentException 维度为空白时抛出
+     * @throws IllegalArgumentException 维度为空白或不是已知标签时抛出
      * @throws IllegalStateException 当前无有效作用域时抛出
      */
     List<MindStateRecord> byDimension(String dimension);

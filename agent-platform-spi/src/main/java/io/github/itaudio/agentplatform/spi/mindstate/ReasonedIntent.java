@@ -14,12 +14,24 @@ import java.util.Objects;
  * 结构化也让「可检查」落地：依据标注可以被逐项断言，
  * 无依据的意图可以被程序拒绝。
  *
- * <p><b>为什么依据可以为空</b>：
- * 契约层<b>不</b>禁止空依据 ——
- * 「当前没有可用状态」是一个合法情形，产出的是一条<b>依据为空</b>的弱意图。
- * 是否禁止空依据属于<b>策略</b>（装配期按智能体定义的要求校验），
- * 不是契约层的形态问题；把它写死在契约里，
- * 降级实现就会被迫伪造依据 —— 那比没有依据更坏。
+ * <p><b>为什么无依据的意图不可表示</b>：
+ * spec 明令「意图推理 SHALL 标注其依据的状态标识，
+ * <b>SHALL NOT 产出无依据的意图</b>」。
+ * 若契约允许依据为空，这条 SHALL 就只是一句<b>文档</b> ——
+ * 实现漏标依据时，契约层既不拦、测试也无从断言，
+ * 直到某天有人拿着一条「不知道凭什么」的意图去驱动检索。
+ * 把它挡在构造期，「无依据的意图」就<b>在类型上不可表示</b>，
+ * SHALL 才成为可执行的约束而非愿望。
+ *
+ * <p><b>那降级实现的「依据简化」落在哪里</b>：
+ * 降级不是「没有依据」，而是<b>依据更少</b> ——
+ * 降级实现引用它<b>实际用到</b>的那几条最近状态即可，
+ * spec 的原话正是「结构完整但<b>依据简化</b>」，
+ * task 卡的表述是「由当前轮关键词 + 最近状态维度构成」。
+ * 只要引用的是真的用到的状态，就没有任何伪造，
+ * 而「此刻一条状态都引不到」的正确表达是<b>没有意图</b>，
+ * 由 {@link IntentReasoningPort#reason(String, String, List, Instant)} 返回空可选表达，
+ * 不是造一条空依据的意图。
  *
  * <p><b>为什么降级事实由产出承载而不是只记在日志里</b>：
  * spec 明令「降级事实 SHALL 被显式记录，SHALL NOT 静默降级」。
@@ -31,7 +43,8 @@ import java.util.Objects;
  *
  * @param intentSummary     意图概述 —— 此刻需要什么证据；不可为 {@code null}
  * @param retrievalKeywords 检索关键词；不可为 {@code null}，空白项被过滤
- * @param basisStateIds     依据的心智状态标识；不可为 {@code null}，空白项被过滤
+ * @param basisStateIds     依据的心智状态标识；不可为 {@code null}，空白项被过滤，
+ *                           <b>过滤后不得为空</b>
  * @param degraded          本次推理是否由降级实现产出
  */
 public record ReasonedIntent(
@@ -41,7 +54,7 @@ public record ReasonedIntent(
         boolean degraded) {
 
     /**
-     * 规范化构造：剔除空白项，并把 {@code null} 列表补齐为空列表。
+     * 规范化构造：剔除空白项，把 {@code null} 列表补齐为空列表，并拒绝无依据的意图。
      *
      * <p><b>为什么剔除空白项而不是整体拒绝</b>：
      * 关键词与依据标识来自模型输出与存储查询，
@@ -51,7 +64,14 @@ public record ReasonedIntent(
      * 而 {@code null} 补空列表（而非 {@code null}），
      * 是为了让下游不必处处判空 —— {@code null} 列表在契约里是最容易漏判的一种形态。
      *
-     * @throws IllegalArgumentException 意图概述为 {@code null} 时抛出
+     * <p><b>为什么依据为空要拒绝</b>：
+     * 「无依据的意图」SHALL NOT 被产出 —— 见类级 Javadoc。
+     * <b>注意判定发生在过滤之后</b>：
+     * 传入的列表里全是空白项，与传入空列表在语义上是一回事，
+     * 都意味着「没有依据」。
+     *
+     * @throws IllegalArgumentException 意图概述为 {@code null}，
+     *         或过滤后依据标识为空时抛出
      */
     public ReasonedIntent {
         if (intentSummary == null) {
@@ -59,6 +79,9 @@ public record ReasonedIntent(
         }
         retrievalKeywords = normalizeIdentifiers(retrievalKeywords);
         basisStateIds = normalizeIdentifiers(basisStateIds);
+        if (basisStateIds.isEmpty()) {
+            throw new IllegalArgumentException("意图必须标注依据的状态标识 —— 无依据的意图不得产出");
+        }
     }
 
     /**

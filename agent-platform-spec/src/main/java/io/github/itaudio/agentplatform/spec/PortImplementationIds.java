@@ -88,6 +88,22 @@ public final class PortImplementationIds {
     /** 语义记忆 —— 内存态（降级实现）。 */
     public static final String MEMORY_SEMANTIC_IN_MEMORY = "memory.semantic.in-memory";
 
+    // ---- 心智状态端口（memory.mindstate）------------------------------------------------
+
+    /** 心智状态 —— pgvector。 */
+    public static final String MEMORY_MINDSTATE_PGVECTOR = "memory.mindstate.pgvector";
+
+    /** 心智状态 —— 内存态（降级实现）。 */
+    public static final String MEMORY_MINDSTATE_IN_MEMORY = "memory.mindstate.in-memory";
+
+    // ---- 溯源端口（memory.provenance）--------------------------------------------------
+
+    /** 溯源 —— pgvector。 */
+    public static final String MEMORY_PROVENANCE_PGVECTOR = "memory.provenance.pgvector";
+
+    /** 溯源 —— 内存态（降级实现）。 */
+    public static final String MEMORY_PROVENANCE_IN_MEMORY = "memory.provenance.in-memory";
+
     // ---- 配置来源端口（config.source）--------------------------------------------------
 
     /** 配置来源 —— HTTP。 */
@@ -262,6 +278,10 @@ public final class PortImplementationIds {
                 KNOWLEDGE_INDEXER_IN_MEMORY));
         byPort.put("memory.semantic", Set.of(
                 MEMORY_SEMANTIC_PGVECTOR, MEMORY_SEMANTIC_MEM0, MEMORY_SEMANTIC_IN_MEMORY));
+        byPort.put("memory.mindstate", Set.of(
+                MEMORY_MINDSTATE_PGVECTOR, MEMORY_MINDSTATE_IN_MEMORY));
+        byPort.put("memory.provenance", Set.of(
+                MEMORY_PROVENANCE_PGVECTOR, MEMORY_PROVENANCE_IN_MEMORY));
         byPort.put("config.source", Set.of(CONFIG_SOURCE_HTTP, CONFIG_SOURCE_FILE));
         byPort.put("config.registry", Set.of(CONFIG_REGISTRY_HTTP, CONFIG_REGISTRY_LOCAL));
         byPort.put("audit.sink", Set.of(AUDIT_SINK_FILE, AUDIT_SINK_LOCAL));

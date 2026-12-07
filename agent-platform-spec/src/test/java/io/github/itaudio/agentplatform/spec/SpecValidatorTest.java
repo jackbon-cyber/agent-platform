@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class SpecValidatorTest {
 
     /**
-     * 契约全表 14 项能力标识的唯一来源是 {@link CapabilityConfigSchema}，
+     * 契约全表 15 项能力标识的唯一来源是 {@link CapabilityConfigSchema}，
      * 本测试不再自带副本，避免出现互不校验的多份副本。
      */
     private static final Set<String> ALL_CAPABILITY_IDS = CapabilityConfigSchema.CAPABILITY_IDS;
@@ -274,14 +274,14 @@ class SpecValidatorTest {
     }
 
     @Test
-    void capabilitySchemaCoversExactlyFourteenContractCapabilityIds() {
+    void capabilitySchemaCoversExactlyFifteenContractCapabilityIds() {
         // 注意：本断言的两侧同源于 SCHEMA.keySet()，因此是**恒真**的，
-        // 只能校验契约全表规模为 14，不具备防漂移作用。
+        // 只能校验契约全表规模为 15，不具备防漂移作用。
         // 真正守护「文档 / 实现不漂移」的是 ReadmeConsistencyTest
         // —— 它从 README.md 抽取能力标识清单并与实现比对。
         Set<String> capabilityIds = CapabilityConfigSchema.capabilityIds();
 
-        assertThat(capabilityIds).hasSize(14);
+        assertThat(capabilityIds).hasSize(15);
         assertThat(capabilityIds).containsExactlyInAnyOrderElementsOf(ALL_CAPABILITY_IDS);
     }
 

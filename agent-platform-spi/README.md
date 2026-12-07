@@ -305,21 +305,24 @@ MCP 同理：**平台语义**（服务器取舍、连接失败的必需/非必�
 按工具限流、调用审计）属 **core** 的 `McpClientCapability`；
 **技术栈执行**（JSON-RPC over HTTP、SSE 帧解析、子进程标准输入输出）属 **adapter**。
 
-## 能力标识全表（14 项，契约不得增删改拼写）
+## 能力标识全表（15 项，契约不得增删改拼写）
 
 SPI 层不定义能力实现，但能力标识是跨层共享的契约，全表如下
 （权威定义在 `agent-platform-spec` 的 `CapabilityConfigSchema`，其 README 有一致性自动化守护）：
 
 <!-- capability-ids:start -->
-`memory.shortterm`, `memory.working`, `memory.longterm`, `memory.episodic`, `rag.generic`, `rag.ontology`, `sandbox`, `skills`, `mcp.client`, `mcp.server`, `tracing`, `multiagent`, `permission`, `toolsearch`
+`memory.shortterm`, `memory.working`, `memory.longterm`, `memory.episodic`, `memory.mindstate`, `rag.generic`, `rag.ontology`, `sandbox`, `skills`, `mcp.client`, `mcp.server`, `tracing`, `multiagent`, `permission`, `toolsearch`
 <!-- capability-ids:end -->
 
-> **登记 ≠ 已实现**：全表是**契约**（14 项，标识不得增删改拼写）。
+> **登记 ≠ 已实现**：全表是**契约**（15 项，标识不得增删改拼写）。
 > 其中 `rag.ontology`、`toolsearch`
 > **已登记但尚无能力实现** —— 声明了却无实现时，装配期抛
 > `CapabilityNotRegisteredException`（消息直指该标识），不静默忽略。
 >
 > `multiagent` **已实现** —— 声明即装配，三个配置键均真实生效。
+>
+> `memory.mindstate` **已实现** —— 心智状态与情景记忆分属不同层；
+> 声明即装配，不声明则不产生任何存储与读写行为。
 
 各能力的配置项与取值约束见 `agent-platform-spec/README.md` 的对应表格。
 

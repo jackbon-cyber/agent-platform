@@ -26,7 +26,7 @@ import org.apache.maven.project.MavenProject;
  * <ol>
  *   <li><b>定义结构合法性</b> —— 复用 {@code AgentSpecParser.parseStrict}，
  *       未知字段报错并定位到行列；</li>
- *   <li><b>能力标识可识别性</b> —— 判定依据是契约全表（14 项）；</li>
+ *   <li><b>能力标识可识别性</b> —— 判定依据是契约全表（15 项）；</li>
  *   <li><b>工具方法签名与参数定义</b> —— 逐方法检查 {@code @AgentTool} 与 {@code @Parameter}。</li>
  * </ol>
  *

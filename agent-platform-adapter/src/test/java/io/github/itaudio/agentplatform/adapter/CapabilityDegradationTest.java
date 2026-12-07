@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 /**
  * 能力降级矩阵的契约测试。
  *
- * <p>降级矩阵必须覆盖能力契约全表（14 项），且标识拼写与
+ * <p>降级矩阵必须覆盖能力契约全表（15 项），且标识拼写与
  * {@link CapabilityConfigSchema#CAPABILITY_IDS} 完全一致 —— 拼写漂移会让 core 层
  * 在装配期裁剪错误的能力，因此这里做双向包含断言。
  */
@@ -25,7 +25,7 @@ class CapabilityDegradationTest {
 
     @Test
     void degradationMatrixHasFourteenEntries() {
-        assertThat(new CapabilityDegradation().degradationMatrix()).hasSize(14);
+        assertThat(new CapabilityDegradation().degradationMatrix()).hasSize(15);
     }
 
     @Test

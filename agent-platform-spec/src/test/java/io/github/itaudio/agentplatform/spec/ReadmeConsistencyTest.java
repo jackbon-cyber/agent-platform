@@ -165,6 +165,9 @@ class ReadmeConsistencyTest {
                 "memory.working",
                 "memory.longterm",
                 "memory.episodic",
+                // 心智状态能力已实现 —— 三个配置键均真实生效
+                // （store 决定存储实现，visibleDimensions 决定维度可见性，topK 决定取数上限）。
+                "memory.mindstate",
                 "rag.generic",
                 "sandbox",
                 "skills",
@@ -508,8 +511,18 @@ class ReadmeConsistencyTest {
     @Test
     void capabilityIdTableMustMatchThePlanGlobalConstraints() {
         assertThat(CapabilityConfigSchema.CAPABILITY_IDS)
-                .as("能力标识全表是契约（plan 锁定 14 项），不得因未实现而删减")
-                .hasSize(14);
+                .as("能力标识全表是契约（plan 锁定 15 项 —— 既有 14 项 + 新增 memory.mindstate），"
+                        + "不得因未实现而删减")
+                .hasSize(15);
+        assertThat(CapabilityConfigSchema.CAPABILITY_IDS)
+                .as("memory.mindstate 已登记在契约全表内（仿生记忆架构的第五层记忆）")
+                .contains("memory.mindstate");
+        assertThat(CapabilityConfigSchema.isKnownCapability("memory.mindstate"))
+                .as("spec 校验不得拒标识 memory.mindstate —— 它是契约内的合法能力标识")
+                .isTrue();
+        assertThat(CapabilityConfigSchema.allowedKeys("memory.mindstate"))
+                .as("memory.mindstate 的配置键已登记在契约内")
+                .isNotEmpty();
         assertThat(CapabilityConfigSchema.CAPABILITY_IDS)
                 .as("rag.ontology 已登记在契约全表内（语义检索属 tasks.md 7.8 范围）")
                 .contains("rag.ontology");

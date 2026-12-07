@@ -74,7 +74,7 @@ mvn agent:run -Dagent.input="你好"
 | 类别 | 判定依据 | 错误形态 |
 |---|---|---|
 | **结构非法** | `AgentSpecParser.parseStrict`（**复用**，不另写一套规则） | 字段路径 + 行号 + 列号 |
-| **能力标识不可识别** | `CapabilityConfigSchema.CAPABILITY_IDS`（契约全表 14 项） | 字段路径 + 非法标识 + **允许取值集合** |
+| **能力标识不可识别** | `CapabilityConfigSchema.CAPABILITY_IDS`（契约全表 15 项） | 字段路径 + 非法标识 + **允许取值集合** |
 | **工具方法签名与参数定义非法** | `AgentToolSignatureValidator` | **工具类全名 + 方法名 + 参数序号** + 原因 |
 
 **为什么复用 `AgentSpecParser.parseStrict`**：

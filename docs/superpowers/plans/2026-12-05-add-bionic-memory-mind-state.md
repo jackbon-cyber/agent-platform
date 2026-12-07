@@ -17,7 +17,7 @@
 以下约束对**每一个任务**都生效，逐字适用于所有实现：
 
 - **既有 14 个能力 ID 与既有 16 个 PORT_ID 一律不得改动**（`memory.shortterm` / `memory.working` / `memory.longterm` / `memory.episodic` / `rag.generic` / `rag.ontology` / `sandbox` / `skills` / `mcp.client` / `mcp.server` / `tracing` / `permission` / `multiagent` / `message.bus` / `model.provider` / `knowledge.retriever` / `knowledge.indexer` / `memory.semantic` / `intent.resolver` / `config.source` / `config.registry` / `audit.sink` / `metrics.source` / `eval.dataset` / `eval.judge` / `security.threat` / `orchestration.mcp` / `orchestration.skill` / `orchestration.subagent`）—— 守护测试 `PortIdentifierConsistencyTest` 会拦截。
-- **新增能力标识**：`memory.mindstate`。**新增端口标识**：`memory.mindstate`、`memory.intent`、`memory.provenance`。三者必须同时出现在 SPI 契约的 `PORT_ID`、`PortImplementationIds.byPort()`、`ContractVerificationCatalog.verified()` 三处。
+- **新增能力标识**：`memory.mindstate`。能力标识全表由 **14 项变为 15 项** —— 既有 14 项一字不改，新增 1 项。**新增端口标识**：`memory.mindstate`、`memory.intent`、`memory.provenance`。四者必须同时出现在 SPI 契约的 `PORT_ID`、`PortImplementationIds.byPort()`、`ContractVerificationCatalog.verified()` 三处；新增能力标识必须同时出现在 `CapabilityConfigSchema`、spec/spi 两份 README 的 `capability-ids` 区块、`capability-ids.txt` 资源文件与 README 配置键表中。
 - **新增实现标识**（形态 `<端口标识>.<后缀>`）：`memory.mindstate.pgvector`、`memory.mindstate.in-memory`、`memory.intent.llm`、`memory.intent.fallback`。
 - **契约模块零依赖**：`agent-platform-spi` 的新增类只允许 JDK 类型 + 平台自身 `spi.port` 包。禁止出现 JDBC / pgvector / HTTP 客户端 / Spring / 任何厂商 SDK 类型。构建期 `Enforcer` 门禁会拦截。
 - **降级实现必须声明** `PortCapability.DEGRADED = "true"`（键名常量取自 `PortCapability.DEGRADED`，不得写字面量 `"degraded"`）。

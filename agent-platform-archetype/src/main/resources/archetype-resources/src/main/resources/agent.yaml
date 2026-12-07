@@ -3,10 +3,11 @@
 # <b>能力开关就在这个文件里</b>：修改下面的 capabilities 列表即可调整智能体的能力，
 # 无需改动任何 Java 代码。改完执行 `mvn agent:validate` 校验，`mvn agent:package` 打包。
 #
-# <b>可用的能力标识</b>（契约全表 14 项，标识不可拼写）：
+# <b>可用的能力标识</b>（契约全表 15 项，标识不可拼写）：
 #   memory.shortterm  短期记忆   memory.working    工作记忆
 #   memory.longterm   长期记忆   memory.episodic   情景记忆
-#   rag.generic       通用检索   rag.ontology      本体检索（本期无实现，声明会在装配期报错）
+#   memory.mindstate  心智状态   rag.generic       通用检索
+#   rag.ontology      本体检索（本期无实现，声明会在装配期报错）
 #   sandbox           沙箱       skills            技能
 #   mcp.client        MCP 客户端 mcp.server        MCP 服务端（本期仅声明识别）
 #   tracing           链路追踪   permission        权限管控

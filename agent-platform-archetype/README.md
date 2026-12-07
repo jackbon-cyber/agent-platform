@@ -48,7 +48,7 @@ skills            mcp.client      tracing      permission
 声明尚未实现的能力（如 `rag.ontology`）会在装配期得到**可定位的错误** ——
 平台不静默忽略。
 
-可用的能力标识全表是 14 项，见 `agent-platform-spec` 的 README。
+可用的能力标识全表是 15 项，见 `agent-platform-spec` 的 README。
 
 ## 工具类的调用契约
 

@@ -7,6 +7,7 @@ import io.github.itaudio.agentplatform.core.capability.memory.EpisodicMemoryCapa
 import io.github.itaudio.agentplatform.core.capability.memory.LongTermMemoryCapability;
 import io.github.itaudio.agentplatform.core.capability.memory.ShortTermMemoryCapability;
 import io.github.itaudio.agentplatform.core.capability.memory.WorkingMemoryCapability;
+import io.github.itaudio.agentplatform.core.capability.mindstate.MindStateCapability;
 import io.github.itaudio.agentplatform.core.capability.multiagent.MultiAgentCapability;
 import io.github.itaudio.agentplatform.core.capability.permission.PermissionCapability;
 import io.github.itaudio.agentplatform.core.capability.sandbox.SandboxCapability;
@@ -27,7 +28,7 @@ import java.util.Set;
  * 能力实现清单 —— 本仓库**已实现**的能力类。
  *
  * <p><b>为什么需要这份清单</b>：
- * 能力标识全表（14 项）是**契约**，其中一部分标识（如 {@code rag.ontology}、
+ * 能力标识全表（15 项）是**契约**，其中一部分标识（如 {@code rag.ontology}、
  * {@code toolsearch}）
  * 已登记但<b>尚无能力实现</b> —— 它们按「登记 ≠ 已实现」的范式处理，
  * 文档须诚实标注，声明它们会在装配期得到可定位错误。
@@ -63,6 +64,8 @@ public final class ImplementedCapabilities {
             LongTermMemoryCapability.class,
             EpisodicMemoryCapability.class,
             RagCapability.class,
+            // 心智状态能力 —— 对用户当下状态的推断判断，与情景记忆（发生过的事）分属不同层。
+            MindStateCapability.class,
             SandboxCapability.class,
             TracingCapability.class,
             PermissionCapability.class,

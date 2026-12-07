@@ -68,16 +68,20 @@ order-assistant/
 | `permission` | 权限管控 | 平台内置 | 无 |
 | `sandbox` | 隔离执行 | **部署侧探测**（见下） | Docker 或 K8s |
 
-能力标识全表 14 项，拼写错会在装配期得到可定位的错误（平台不静默忽略）：
+能力标识全表 15 项，拼写错会在装配期得到可定位的错误（平台不静默忽略）：
 
 ```
 memory.shortterm  memory.working   memory.longterm   memory.episodic
-rag.generic       rag.ontology     sandbox           skills
-mcp.client        mcp.server       tracing           permission
-multiagent        toolsearch
+memory.mindstate  rag.generic      rag.ontology     sandbox
+skills            mcp.client       mcp.server       tracing
+permission        multiagent       toolsearch
 ```
 
 > `rag.ontology` 与 `toolsearch` 本期**无实现**，声明会在装配期报错。
+>
+> `memory.mindstate` **有实现**（`MindStateCapability`）——
+> 心智状态与情景记忆分属不同层：情景记忆存「发生过的事」，
+> 心智状态存「推断出的判断」。不声明则不产生任何存储与读写行为。
 
 ### 沙箱后端：部署侧探测，不在定义里
 

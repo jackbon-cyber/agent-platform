@@ -47,6 +47,8 @@ public final class CapabilityPortBinderRegistry {
         registry.registerBinder(new McpToolInvokerPortBinder());
         registry.registerBinder(new ThreatScannerPortBinder());
         registry.registerBinder(new MessageBusPortBinder());
+        registry.registerBinder(new MindStatePortBinder());
+        registry.registerBinder(new ProvenancePortBinder());
         return registry;
     }
 

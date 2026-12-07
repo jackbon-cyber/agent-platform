@@ -34,13 +34,13 @@ mvn agent:package
 **只改 `src/main/resources/agent.yaml` 里的 `capabilities` 列表即可**，
 无需改动任何 Java 代码。改完执行 `mvn agent:validate` 校验。
 
-可用的能力标识（契约全表 14 项，标识不可拼写）：
+可用的能力标识（契约全表 15 项，标识不可拼写）：
 
 ```
 memory.shortterm  memory.working   memory.longterm   memory.episodic
-rag.generic       rag.ontology     sandbox           skills
-mcp.client        mcp.server       tracing           permission
-multiagent        toolsearch
+memory.mindstate  rag.generic      rag.ontology     sandbox
+skills            mcp.client       mcp.server       tracing
+permission        multiagent       toolsearch
 ```
 
 模板预置了其中 8 项**已实现**的能力。声明尚未实现的能力会在装配期得到

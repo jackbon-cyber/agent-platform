@@ -41,13 +41,13 @@
 | `dsl.AgentSpecBuilder` | 代码式定义构造器（产出与 YAML 解析**同构**的定义） |
 | `dsl.AgentSpecDsl` | 代码式定义的继承式入口（一个智能体一个类） |
 
-## 能力标识全表（14 项，契约不得增删改拼写）
+## 能力标识全表（15 项，契约不得增删改拼写）
 
 下表是能力标识的**权威清单**，与实现 `CapabilityConfigSchema.CAPABILITY_IDS` 一一对应。
 `SpecValidatorTest` 会从本 README 抽取标识列表并与实现比对，防止文档与实现漂移。
 
 <!-- capability-ids:start -->
-`memory.shortterm`, `memory.working`, `memory.longterm`, `memory.episodic`, `rag.generic`, `rag.ontology`, `sandbox`, `skills`, `mcp.client`, `mcp.server`, `tracing`, `multiagent`, `permission`, `toolsearch`
+`memory.shortterm`, `memory.working`, `memory.longterm`, `memory.episodic`, `memory.mindstate`, `rag.generic`, `rag.ontology`, `sandbox`, `skills`, `mcp.client`, `mcp.server`, `tracing`, `multiagent`, `permission`, `toolsearch`
 <!-- capability-ids:end -->
 
 > **登记 ≠ 已实现**：能力标识全表是**契约**（由 plan 的 Global Constraints 锁定），
@@ -60,6 +60,10 @@
 >
 > `multiagent` **已实现**（`MultiAgentCapability`）——
 > 声明即装配，三个配置键均真实生效。
+>
+> `memory.mindstate` **已实现**（`MindStateCapability`）——
+> 心智状态与情景记忆分属不同层：情景记忆存「发生过的事」，
+> 心智状态存「推断出的判断」。声明即装配；不声明则不产生任何存储与读写行为。
 
 各能力允许的配置项与取值约束：
 
@@ -69,6 +73,7 @@
 | `memory.working` | `maxTasks`、`maxItemsPerTask`、`eviction` | Integer / Integer / 枚举 `LRU`、`FIFO` |
 | `memory.longterm` | `topK`、`halfLifeHours`、`minWeight`、`store` | Integer / Integer / Double / 枚举 `PG_VECTOR`、`IN_MEMORY` |
 | `memory.episodic` | `topK`、`halfLifeHours`、`minWeight`、`store`、`consolidationEnabled`、`consolidationIntervalMinutes` | Integer / Integer / Double / 枚举 `MEM0`、`IN_MEMORY` / Boolean / Integer |
+| `memory.mindstate` | `store`、`visibleDimensions`、`topK` | 枚举 `memory.mindstate.pgvector`、`memory.mindstate.in-memory`（**存储实现标识** —— 未注册时装配期失败，不静默回退）/ List（**维度可见性** —— 空清单表示「全部维度可见」）/ Integer |
 | `rag.generic` | `topK`、`injectLimit`、`knowledgeIds`、`semanticExtension`、`provider` | Integer / Integer / List / String（**语义检索扩展标识** —— 声明即走语义扩展路径；本期**仅接入契约**，不实现本体语义检索算法；未配置则检索行为与通用文档检索完全一致且无额外开销）/ 枚举 `http-retrieval`、`local-lexical`、`default`、`in-memory` |
 | `rag.ontology` | `topK`、`knowledgeIds`、`provider` | Integer / List / 枚举 `ONTOLOGY`、`DEFAULT`（**尚未实现** —— 语义检索属 tasks.md 7.8） |
 | `sandbox` | `timeoutSeconds`、`idleTimeoutSeconds`、`imageWhitelist`、`isolation`、`cpuLimit`、`memoryLimitMb`、`ephemeralStorageMb`、`leaseWaitPolicy`、`leaseWaitSeconds`、`artifactTargets` | Integer / Integer / List / 枚举 `PROCESS`、`CONTAINER` / Double / Integer / Integer / 枚举 `WAIT`、`REJECT` / Integer / List |

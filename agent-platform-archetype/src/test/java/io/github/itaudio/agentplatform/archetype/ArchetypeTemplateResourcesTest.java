@@ -138,7 +138,7 @@ class ArchetypeTemplateResourcesTest {
         }
 
         assertThat(declared).isNotEmpty();
-        // 契约全表 14 项 —— 由 spec 模块的 CapabilityConfigSchema 定义。
+        // 契约全表 15 项 —— 由 spec 模块的 CapabilityConfigSchema 定义。
         // 这里断言「格式合法」，实际的「是否在全表内」由 ConfigWizardPageContractTest 断言。
         for (String capabilityId : declared) {
             assertThat(capabilityId)

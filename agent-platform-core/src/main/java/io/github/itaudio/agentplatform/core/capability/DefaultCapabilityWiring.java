@@ -10,6 +10,9 @@ import io.github.itaudio.agentplatform.core.capability.memory.LongTermMemoryCapa
 import io.github.itaudio.agentplatform.core.capability.memory.LongTermStoreRegistry;
 import io.github.itaudio.agentplatform.core.capability.memory.ShortTermMemoryCapability;
 import io.github.itaudio.agentplatform.core.capability.memory.WorkingMemoryCapability;
+import io.github.itaudio.agentplatform.core.capability.mindstate.MindStateCapability;
+import io.github.itaudio.agentplatform.core.capability.mindstate.MindStateRegistry;
+import io.github.itaudio.agentplatform.core.capability.mindstate.ProvenanceRegistry;
 import io.github.itaudio.agentplatform.core.capability.message.MessageBusRegistry;
 import io.github.itaudio.agentplatform.core.capability.multiagent.MultiAgentCapability;
 import io.github.itaudio.agentplatform.core.capability.permission.PermissionCapability;
@@ -23,6 +26,7 @@ import io.github.itaudio.agentplatform.core.capability.tracing.TracingCapability
 import io.github.itaudio.agentplatform.core.registry.DefaultCapabilityRegistry;
 import io.github.itaudio.agentplatform.adapter.knowledge.local.LocalLexicalKnowledgeProvider;
 import io.github.itaudio.agentplatform.adapter.mcp.DefaultMcpClientFactory;
+import io.github.itaudio.agentplatform.adapter.mindstate.local.InMemoryMindStateAdapter;
 import io.github.itaudio.agentplatform.adapter.sandbox.cli.CommandLineAvailabilityProbe;
 import io.github.itaudio.agentplatform.adapter.sandbox.cli.CommandLineRunner;
 import io.github.itaudio.agentplatform.adapter.sandbox.container.ContainerSandboxBackend;
@@ -126,6 +130,7 @@ public final class DefaultCapabilityWiring {
             WorkingMemoryCapability.CAPABILITY_ID,
             LongTermMemoryCapability.CAPABILITY_ID,
             EpisodicMemoryCapability.CAPABILITY_ID,
+            MindStateCapability.CAPABILITY_ID,
             RagCapability.CAPABILITY_ID,
             SandboxCapability.CAPABILITY_ID,
             SkillCapability.CAPABILITY_ID,
@@ -226,6 +231,22 @@ public final class DefaultCapabilityWiring {
         capabilities.put(
                 EpisodicMemoryCapability.CAPABILITY_ID,
                 new EpisodicMemoryCapability(new InMemoryEpisodicStore(scopeResolver)));
+
+        // ② 之二 心智状态 —— 与情景记忆并存但语义不同：
+        //     情景记忆存「发生过的事」，心智状态存「推断出的判断」。
+        //     心智状态存储注册表 —— 端口绑定阶段要把
+        //     {@code memory.mindstate} 端口选中的实现接进来，
+        //     因此必须登记为能力侧落点。
+        MindStateRegistry mindStateRegistry = new MindStateRegistry();
+        targets.register(MindStateRegistry.class, mindStateRegistry);
+        capabilities.put(
+                MindStateCapability.CAPABILITY_ID,
+                new MindStateCapability(
+                        mindStateRegistry, new InMemoryMindStateAdapter(scopeResolver)));
+        // 溯源注册表 —— 与心智状态分开成两个落点：
+        //     溯源写入失败不应让心智状态的读写一起不可用。
+        ProvenanceRegistry provenanceRegistry = new ProvenanceRegistry();
+        targets.register(ProvenanceRegistry.class, provenanceRegistry);
 
         // ③ 通用知识检索 —— 本地词形匹配后端（真分词、真检索，无外部依赖）。
         //    注册表项与默认后端<b>必须是同一个实例</b>：

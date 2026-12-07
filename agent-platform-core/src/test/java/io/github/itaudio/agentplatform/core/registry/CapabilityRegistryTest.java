@@ -70,7 +70,7 @@ class CapabilityRegistryTest {
     /**
      * 声明了「契约内但尚无实现」的能力标识时，错误必须**可定位**。
      *
-     * <p>{@code rag.ontology} 在契约全表内（14 项，plan 锁定），
+     * <p>{@code rag.ontology} 在契约全表内（15 项，plan 锁定），
      * 但本仓库尚未提供它的能力实现（语义检索属 tasks.md 7.8）。
      *
      * <p>因此声明它时：<b>不能</b>被 spec 校验拒标识（它是合法契约标识），

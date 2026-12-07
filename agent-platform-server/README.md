@@ -275,7 +275,7 @@ core 层的 `McpToolGateway` 经 `McpAuditSink` 契约记录每一次 MCP 调用
 - `agent-platform-adapter` 公开 API 零框架类型、零返回 `Object` 的公开方法；
 - `agent-platform-spi` / `agent-platform-spec` 零 agentscope 依赖；
 - SPI 公开契约零擦除访问器、零技术栈类型；
-- 能力标识全表 = 14 项；
+- 能力标识全表 = 15 项；
 - `SandboxPolicy` 不含 `backend` 字段。
 
 ---

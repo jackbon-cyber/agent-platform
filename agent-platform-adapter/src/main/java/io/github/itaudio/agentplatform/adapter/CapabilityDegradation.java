@@ -8,7 +8,7 @@ import java.util.Map;
 /**
  * 能力降级矩阵。
  *
- * <p>为能力契约全表（14 项）各给一个默认降级等级。当某能力所需的框架组件
+ * <p>为能力契约全表（15 项）各给一个默认降级等级。当某能力所需的框架组件
  * 在当前 classpath 不可用时，相应能力被降级为 {@link Level#REDUCED} 或
  * {@link Level#UNAVAILABLE}，由 core 层在装配期据此拒绝或裁剪该能力。
  *

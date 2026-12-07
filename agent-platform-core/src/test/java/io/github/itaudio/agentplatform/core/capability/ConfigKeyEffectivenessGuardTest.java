@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
  *
  * <p><b>判定方式（可推演，不靠硬编码名单）</b>：
  * <ol>
- *   <li>遍历 {@link CapabilityConfigSchema#CAPABILITY_IDS}（契约全表 14 项）；</li>
+ *   <li>遍历 {@link CapabilityConfigSchema#CAPABILITY_IDS}（契约全表 15 项）；</li>
  *   <li>用 {@link ImplementedCapabilities} 判定该标识<b>是否已有实现</b>；</li>
  *   <li>已实现 → 该能力在 schema 中登记的每个键，都必须出现在它的
  *       {@code EFFECTIVE_CONFIG_KEYS} 声明里（否则「登记了却从不生效」→ 违规）；</li>
@@ -56,7 +56,7 @@ class ConfigKeyEffectivenessGuardTest {
      * 已实现能力中「已登记但尚未生效」的配置键声明 —— 守护的「待生效」判定来源。
      *
      * <p><b>为什么需要这条通道</b>：契约全表与 schema 键表是<b>锁定</b>的
-     * （14 项能力标识、键名逐字固定，不得增删改拼写）。
+     * （15 项能力标识、键名逐字固定，不得增删改拼写）。
      * 但某个键可能因功能推迟而<b>暂时没有可生效的对象</b> ——
      * 例如 {@code mcp.server} 的两个超时键：服务端端点属 P3 未实现，
      * 没有服务端端点就没有被施加的那个超时。
@@ -178,7 +178,7 @@ class ConfigKeyEffectivenessGuardTest {
         Set<String> notYetImplemented = ImplementedCapabilities.notYetImplementedCapabilityIds();
 
         assertThat(notYetImplemented)
-                .as("契约全表为 14 项，其中未实现的部分必须落在「登记 ≠ 已实现」通道")
+                .as("契约全表为 15 项，其中未实现的部分必须落在「登记 ≠ 已实现」通道")
                 .isNotEmpty();
 
         // 未实现能力不得被误登记进「已实现」清单。
@@ -190,13 +190,14 @@ class ConfigKeyEffectivenessGuardTest {
     }
 
     @Test
-    @DisplayName("能力标识全表与已实现清单必须互补（14 项 = 已实现 + 未实现，无遗漏无重叠）")
+    @DisplayName("能力标识全表与已实现清单必须互补（15 项 = 已实现 + 未实现，无遗漏无重叠）")
     void implementedAndNotImplementedMustPartitionTheContractTable() {
         Set<String> all = CapabilityConfigSchema.CAPABILITY_IDS;
         Set<String> implemented = IMPLEMENTED.keySet();
         Set<String> notYetImplemented = ImplementedCapabilities.notYetImplementedCapabilityIds();
 
-        assertThat(all).as("能力标识全表（契约，plan 锁定 14 项）").hasSize(14);
+        assertThat(all).as("能力标识全表（契约，plan 锁定 15 项 —— 既有 14 项 + 新增 memory.mindstate）")
+                .hasSize(15);
         assertThat(implemented).as("已实现能力").doesNotContainAnyElementsOf(notYetImplemented);
         assertThat(notYetImplemented).as("未实现能力").doesNotContainAnyElementsOf(implemented);
 

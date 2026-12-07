@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 能力配置契约：定义 14 项能力标识各自允许的配置键及其取值约束。
+ * 能力配置契约：定义 15 项能力标识各自允许的配置键及其取值约束。
  *
  * <p>取值约束分两类：
  * <ul>
@@ -143,6 +143,22 @@ public final class CapabilityConfigSchema {
                         // 默认关闭 —— 隐式后台任务会在测试与生产里制造不确定性。
                         ConfigKey.typeKey("consolidationEnabled", Boolean.class),
                         ConfigKey.typeKey("consolidationIntervalMinutes", Integer.class))),
+                // 心智状态 —— 与情景记忆分属不同层：
+                // 情景记忆存「发生过的事」，心智状态存「推断出的判断」。
+                Map.entry("memory.mindstate", List.of(
+                        // 存储实现标识 —— 取值域就是端口实现标识表里的那一个。
+                        // 与长期记忆的「中性槽位」不同，心智状态直接用实现标识，
+                        // 因为「部署侧选了哪个实现」与「配置想用哪个实现」
+                        // 在这里说的是同一件事。
+                        ConfigKey.enumKey("store",
+                                PortImplementationIds.MEMORY_MINDSTATE_PGVECTOR,
+                                PortImplementationIds.MEMORY_MINDSTATE_IN_MEMORY),
+                        // 维度可见性 —— 哪些维度允许进入检索上下文。
+                        // 空清单表示「全部维度可见」——
+                        // 配了空清单若被读成「什么都不可见」，
+                        // 一条空配置就会让整条记忆链路静默失效。
+                        ConfigKey.typeKey("visibleDimensions", List.class),
+                        ConfigKey.typeKey("topK", Integer.class))),
                 Map.entry("rag.generic", List.of(
                         ConfigKey.typeKey("topK", Integer.class),
                         // 注入到提示词的条数上限 —— 与检索上限 topK 是两件事：

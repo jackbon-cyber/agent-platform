@@ -82,7 +82,7 @@ class AgentSpecExampleDocumentTest {
                 .toList();
 
         assertThat(unknown)
-                .as("示例里的能力标识必须全部在契约全表内（14 项）")
+                .as("示例里的能力标识必须全部在契约全表内（15 项）")
                 .isEmpty();
     }
 

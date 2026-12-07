@@ -1,5 +1,6 @@
 package io.github.itaudio.agentplatform.adapter.mindstate.pgvector;
 
+import io.github.itaudio.agentplatform.adapter.mindstate.MindStateFingerprint;
 import io.github.itaudio.agentplatform.adapter.vector.PgVectorDialect;
 import io.github.itaudio.agentplatform.adapter.vector.VectorSqlDialect;
 import io.github.itaudio.agentplatform.spec.PortImplementationIds;
@@ -18,7 +19,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -56,8 +56,33 @@ import java.util.Optional;
  * 旧取值就此消失 —— 「归档不是删除」随之落空。
  * 引入代理键后，同一逻辑标识的多个版本各占一行，
  * 由 {@code archived} 标记区分活跃与归档。
- * 相应地，upsert 的冲突键是<b>物理行标识</b>而非逻辑标识 ——
- * 否则本次写入会命中那条刚被归档的旧行并把它原地覆盖。
+ *
+ * <p><b>为什么「一个逻辑标识只有一个活跃版本」由 {@code active_key} 强制</b>：
+ * upsert 的冲突键必须是<b>确定性</b>的 ——
+ * 用随机生成的代理键做冲突键，它<b>永远不可能冲突</b>，
+ * upsert 于是退化成普通插入，
+ * 而两个并发写者会同时观察到「没有活跃行」，
+ * 各自插入一条活跃行 —— 同一逻辑状态出现<b>两个活跃版本</b>。
+ * 于是「此刻生效的判断是哪一条」就无从回答。
+ * <p>{@code active_key} 列在活跃行上填「作用域 + 逻辑标识」、
+ * 在归档行上填 {@code NULL}，配合唯一约束：
+ * <ul>
+ *   <li>活跃版本<b>只能有一行</b> —— 第二个并发写者会命中唯一约束
+ *       而<b>更新</b>而不是插入副本；</li>
+ *   <li>归档历史<b>可以有多行</b> —— SQL 标准下唯一约束视多个
+ *       {@code NULL} 为互不相等。</li>
+ * </ul>
+ * 冲突键因此是确定性的：同一个逻辑标识永远映射到同一个 {@code active_key}。
+ *
+ * <p><b>为什么语义指纹用 U+001F 而不是 NUL</b>：
+ * 指纹会被写进 {@code TEXT} 列，而 PostgreSQL <b>不能存储 NUL 字节</b> ——
+ * 写入直接报 {@code invalid byte sequence for encoding "UTF8": 0x00}，
+ * 于是每一次 upsert 都失败。
+ * H2 容忍 {@code VARCHAR} 里的 NUL 字节，会把这个问题<b>完全掩盖</b> ——
+ * 契约与持久化测试全绿，生产路径却完全不可用。
+ * 指纹算法因此收敛到共享的 {@link MindStateFingerprint}，
+ * 由两个实现<b>共用同一份</b> —— 否则它们会算出不同的指纹，
+ * 「重复提炼即更新」这条幂等要求会在其中一个实现上悄悄失效。
  *
  * <p><b>为什么 upsert 语句来自方言</b>：
  * 「重复写入即更新」的写法<b>因数据库而异</b> ——
@@ -90,6 +115,21 @@ public final class PgVectorMindStateAdapter implements MindStatePort {
      * 列名只是<b>存储侧</b>的叫法，契约层的取值字段仍叫 {@code value}。
      */
     public static final String VALUE_COLUMN = "state_value";
+
+    /**
+     * 活跃键列名 —— 唯一标识「某个逻辑状态标识的活跃版本」的那一行。
+     *
+     * <p><b>为什么用可空列而不是部分唯一索引</b>：
+     * 「部分唯一索引」（{@code WHERE archived = FALSE}）是 PostgreSQL 的写法，
+     * H2 不支持 —— 而本表必须在另一个真实 SQL 引擎上被完整执行，
+     * 否则这些语义只在本机拉不到 pgvector 镜像时才有覆盖。
+     * 活跃行填值、归档行填 {@code NULL}，
+     * 配合普通唯一约束，两种引擎行为一致。
+     */
+    public static final String ACTIVE_KEY_COLUMN = "active_key";
+
+    /** 活跃键各段之间的分隔符 —— 与指纹分隔符同源，避免两处各写一个字面量。 */
+    private static final char ACTIVE_KEY_SEPARATOR = MindStateFingerprint.SEPARATOR;
 
     /** 全部列名 —— 供查询语句复用，避免同一份列清单散落在多处而漂移。 */
     private static final String SELECT_COLUMNS =
@@ -182,7 +222,7 @@ public final class PgVectorMindStateAdapter implements MindStatePort {
             throw new IllegalArgumentException("心智状态记录不能为空");
         }
         MemoryScope scope = scopeResolver.currentScope();
-        String fingerprint = fingerprintOf(record.dimension(), record.value());
+        String fingerprint = MindStateFingerprint.of(record.dimension(), record.value());
         String targetId = resolveTargetId(scope, record.id(), fingerprint);
 
         // 旧版本先归档再写入新版本 —— 归档不是删除：
@@ -224,13 +264,31 @@ public final class PgVectorMindStateAdapter implements MindStatePort {
         }
     }
 
+    /**
+     * 按标识读取心智状态 —— <b>活跃版本优先</b>，活跃不存在时回落到归档版本。
+     *
+     * <p><b>为什么归档版本也要能被按标识读到</b>：
+     * 归档是「覆盖加归档」更新策略的另一半 ——
+     * 若旧取值只能靠 {@link #archived(int)} 整批捞出，
+     * 那么「这条状态当初是什么」这个问题就<b>答不了</b>，
+     * 而它恰恰是纠正与审计要问的问题。
+     * 因此按标识查找时，活跃版本优先，活跃不存在则给出归档版本。
+     *
+     * <p><b>为什么活跃优先</b>：
+     * 一个逻辑标识可能同时存在活跃版本与归档版本，
+     * 而「此刻生效的判断是哪一条」只能是活跃那条。
+     *
+     * @param id 状态标识
+     * @return 状态；活跃不存在时给出最近的归档版本；两者都没有时返回空
+     */
     @Override
     public Optional<MindStateRecord> find(String id) {
         String normalizedId = requireId(id);
         MemoryScope scope = scopeResolver.currentScope();
         String sql = "SELECT " + SELECT_COLUMNS
                 + " FROM " + TABLE_NAME
-                + " WHERE id = ? AND tenant_id = ? AND owner_key = ? AND archived = FALSE";
+                + " WHERE id = ? AND tenant_id = ? AND owner_key = ?"
+                + " ORDER BY archived ASC, created_at DESC";
         try (Connection connection = connectionProvider.connection();
                 PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, normalizedId);
@@ -417,12 +475,21 @@ public final class PgVectorMindStateAdapter implements MindStatePort {
      * 在同一行上覆写会抹掉旧内容，
      * 而表的代理键 {@code row_id} 正是为此存在。
      *
+     * <p><b>为什么归档时必须释放活跃键</b>：
+     * {@code active_key} 上有唯一约束，而活跃版本只允许一行。
+     * 若归档旧版本时留着它的 {@code active_key}，
+     * 紧接着写入新版本就会<b>撞上唯一约束</b> ——
+     * 而这次撞键恰恰是<b>正常业务路径</b>（覆写一次状态），
+     * 不是并发冲突。
+     * 因此归档动作必须把 {@code active_key} 置为 {@code NULL}，
+     * 把活跃资格<b>交还</b>给新版本。
+     *
      * @param scope    当前作用域
      * @param targetId 即将被覆写的状态标识
      */
     private void archivePreviousVersion(MemoryScope scope, String targetId) {
         String sql = "UPDATE " + TABLE_NAME
-                + " SET archived = TRUE"
+                + " SET archived = TRUE, " + ACTIVE_KEY_COLUMN + " = NULL"
                 + " WHERE id = ? AND tenant_id = ? AND owner_key = ? AND archived = FALSE";
         try (Connection connection = connectionProvider.connection();
                 PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -438,18 +505,21 @@ public final class PgVectorMindStateAdapter implements MindStatePort {
     /**
      * 写入一条活跃状态 —— 每次覆写都新增一行，旧版本作为归档版本留存。
      *
-     * <p><b>为什么用 upsert 而不是 delete + insert</b>：
-     * 先删后插存在一个窗口 —— 两者之间该状态在库里<b>不存在</b>，
-     * 此刻到达的查询会漏掉它。单条 upsert 没有这个窗口。
+     * <p><b>为什么冲突键是 {@code active_key} 而不是 {@code row_id}</b>：
+     * 冲突键必须<b>确定性</b> —— 用随机生成的代理键做冲突键，
+     * 它<b>永远不可能冲突</b>，upsert 于是退化成普通插入，
+     * 而两个并发写者会同时观察到「没有活跃行」，
+     * 各自插入一条活跃行 —— 同一逻辑状态出现<b>两个活跃版本</b>，
+     * 于是「此刻生效的判断是哪一条」就无从回答。
+     * {@code active_key} 由「作用域 + 逻辑标识」确定，
+     * 因此第二个并发写者会命中唯一约束而<b>更新</b>而不是插入副本。
      *
-     * <p><b>为什么按 {@code row_id} 做冲突键</b>：
-     * 冲突键必须是<b>物理行标识</b>而非逻辑状态标识 ——
-     * 若按逻辑标识做键，本次写入会命中那条刚被归档的旧行并把它<b>原地覆盖</b>，
-     * 旧版本就此消失，「归档不是删除」随之落空。
-     * 按代理键做键时，本次写入命中的是<b>本次新分配的行</b>，
-     * 旧行原封不动地留在归档区。
+     * <p><b>为什么归档行填 {@code NULL} 而不是别的东西</b>：
+     * SQL 标准下唯一约束视多个 {@code NULL} 为互不相等 ——
+     * 因此归档历史可以有多行，而活跃版本只有一行。
+     * 这一点在 PostgreSQL 与 H2 上行为一致（已实测）。
      *
-     * <p><b>为什么 {@code archived} 必须出现在 upsert 的列清单里</b>：
+     * <p><b>为什么 {@code archived} 与 {@code active_key} 必须出现在 upsert 的列清单里</b>：
      * upsert 命中冲突键时<b>只更新列清单里出现的那些列</b>，
      * 未出现的列<b>保持原值</b> ——
      * PostgreSQL 的 {@code ON CONFLICT ... DO UPDATE SET} 与
@@ -463,11 +533,13 @@ public final class PgVectorMindStateAdapter implements MindStatePort {
         String sql = dialect.upsertStatement(
                 TABLE_NAME,
                 "row_id, id, tenant_id, owner_key, dimension, " + VALUE_COLUMN
-                        + ", confidence, created_at, corrected, fingerprint, archived",
-                "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?",
-                "row_id",
+                        + ", confidence, created_at, corrected, fingerprint, archived, "
+                        + ACTIVE_KEY_COLUMN,
+                "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?",
+                ACTIVE_KEY_COLUMN,
                 "id, tenant_id, owner_key, dimension, " + VALUE_COLUMN
-                        + ", confidence, created_at, corrected, fingerprint, archived");
+                        + ", confidence, created_at, corrected, fingerprint, archived, "
+                        + ACTIVE_KEY_COLUMN);
         try (Connection connection = connectionProvider.connection();
                 PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, newRowId());
@@ -482,10 +554,29 @@ public final class PgVectorMindStateAdapter implements MindStatePort {
             statement.setString(10, fingerprint);
             // 写活跃版本 —— 归档标记必须被重置，否则新取值会落进一条归档行而不可见。
             statement.setBoolean(11, false);
+            statement.setString(12, activeKeyOf(stored.tenantId(), stored.ownerKey(), stored.id()));
             statement.executeUpdate();
         } catch (SQLException exception) {
             throw new IllegalStateException("写入心智状态失败: " + exception.getMessage(), exception);
         }
+    }
+
+    /**
+     * 计算活跃键 —— 作用域与逻辑标识的组合。
+     *
+     * <p><b>为什么必须带上作用域</b>：
+     * 活跃键的唯一约束是<b>全局</b>的（跨租户）。
+     * 若只放逻辑标识，两个租户里同名的状态会互相冲突 ——
+     * 后写入的那个会命中前一个租户的行并覆盖它，
+     * 于是<b>一个租户的状态覆盖了另一个租户的状态</b>。
+     *
+     * @param tenantId 租户标识
+     * @param ownerKey 归属主体标识
+     * @param stateId  逻辑状态标识
+     * @return 活跃键
+     */
+    private static String activeKeyOf(String tenantId, String ownerKey, String stateId) {
+        return tenantId + ACTIVE_KEY_SEPARATOR + ownerKey + ACTIVE_KEY_SEPARATOR + stateId;
     }
 
     /**
@@ -538,31 +629,6 @@ public final class PgVectorMindStateAdapter implements MindStatePort {
                 resultSet.getDouble("confidence"),
                 instant,
                 resultSet.getBoolean("corrected"));
-    }
-
-    /**
-     * 计算状态的语义指纹 —— 维度 + 归一化取值。
-     *
-     * <p><b>归一化规则</b>：去空白、转小写、折叠连续空白。
-     * 少了折叠这一步，「近期 焦虑」与「近期焦虑」会落成两条状态 ——
-     * 而它们在语义上是同一句判断。
-     *
-     * @param dimension 维度标签
-     * @param value     状态取值
-     * @return 语义指纹
-     */
-    private static String fingerprintOf(String dimension, String value) {
-        return dimension + '\u0000' + normalize(value);
-    }
-
-    /**
-     * 归一化状态取值 —— 去空白、转小写、折叠连续空白。
-     *
-     * @param value 原始取值
-     * @return 归一化后的取值
-     */
-    private static String normalize(String value) {
-        return value.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
     }
 
     /**

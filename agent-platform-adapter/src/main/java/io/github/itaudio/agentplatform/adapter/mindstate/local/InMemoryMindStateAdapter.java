@@ -1,5 +1,6 @@
 package io.github.itaudio.agentplatform.adapter.mindstate.local;
 
+import io.github.itaudio.agentplatform.adapter.mindstate.MindStateFingerprint;
 import io.github.itaudio.agentplatform.spec.PortImplementationIds;
 import io.github.itaudio.agentplatform.spi.memory.MemoryScope;
 import io.github.itaudio.agentplatform.spi.memory.ScopeResolver;
@@ -10,10 +11,10 @@ import io.github.itaudio.agentplatform.spi.port.PortCapability;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 内存态心智状态适配器 —— 心智状态存储端口的<b>降级实现</b>。
@@ -55,8 +56,20 @@ public final class InMemoryMindStateAdapter implements MindStatePort {
     /** 作用域 → 该作用域下当前活跃的状态。 */
     private final Map<MemoryScope, Map<String, MindStateRecord>> active = new ConcurrentHashMap<>();
 
-    /** 作用域 → 该作用域下已归档的状态（覆盖前的旧取值）。 */
-    private final Map<MemoryScope, Map<String, MindStateRecord>> archived = new ConcurrentHashMap<>();
+    /**
+     * 作用域 → 该作用域下已归档的状态（覆盖前的旧取值）。
+     *
+     * <p><b>为什么以物理行标识为键</b>：同一逻辑标识可以被覆写<b>多次</b>，
+     * 每次覆写都留下一份归档版本 —— 而 PostgreSQL 侧这些版本<b>各占一行</b>，
+     * 全部保留。若以逻辑标识为键，后一次归档会<b>覆盖</b>前一次归档的取值，
+     * 于是「这个判断历史上被改过几次、每次改成什么」在内存侧<b>回答不了</b>，
+     * 而在生产侧回答得了 —— 两个实现的归档历史<b>不一致</b>，
+     * 契约套件却看不出差别，因为两边都「有归档记录」。
+     */
+    private final Map<MemoryScope, Map<String, MindStateRecord>> archivedByRowId = new ConcurrentHashMap<>();
+
+    /** 归档物理行标识的序号 —— 保证同一作用域内不重复。 */
+    private final Map<MemoryScope, AtomicLong> archivedRowIds = new ConcurrentHashMap<>();
 
     /** 作用域 → （语义指纹 → 状态标识）。 */
     private final Map<MemoryScope, Map<String, String>> fingerprintIndex = new ConcurrentHashMap<>();
@@ -86,14 +99,14 @@ public final class InMemoryMindStateAdapter implements MindStatePort {
         Map<String, MindStateRecord> scopedActive = activeFor(scope);
         Map<String, String> scopedFingerprints = fingerprintsFor(scope);
 
-        String fingerprint = fingerprintOf(record.dimension(), record.value());
+        String fingerprint = MindStateFingerprint.of(record.dimension(), record.value());
         String targetId = resolveTargetId(scopedActive, scopedFingerprints, record.id(), fingerprint);
 
         // 旧版本移入归档区 —— 归档不是删除：
         // 「当初为什么这么判断」必须仍可回查，否则纠正与审计都失去依据。
         MindStateRecord previous = scopedActive.remove(targetId);
         if (previous != null) {
-            archiveFor(scope).put(targetId, previous);
+            archiveVersion(scope, previous);
         }
 
         MindStateRecord stored = new MindStateRecord(
@@ -132,17 +145,66 @@ public final class InMemoryMindStateAdapter implements MindStatePort {
         return List.copyOf(matches);
     }
 
+    /**
+     * 按标识读取心智状态 —— <b>活跃版本优先</b>，活跃不存在时回落到归档版本。
+     *
+     * <p><b>为什么归档版本也要能被按标识读到</b>：
+     * 归档是「覆盖加归档」更新策略的另一半 ——
+     * 若旧取值只能靠 {@link #archived(int)} 整批捞出，
+     * 那么「这条状态当初是什么」这个问题就<b>答不了</b>，
+     * 而它恰恰是纠正与审计要问的问题。
+     * 因此按标识查找时，活跃版本优先，活跃不存在则给出归档版本。
+     *
+     * @param id 状态标识
+     * @return 状态；活跃不存在时给出最近的归档版本；两者都没有时返回空
+     */
     @Override
     public Optional<MindStateRecord> find(String id) {
         String normalizedId = requireId(id);
         MemoryScope scope = scopeResolver.currentScope();
         Map<String, MindStateRecord> scopedActive = active.get(scope);
-        if (scopedActive == null) {
+        if (scopedActive != null) {
+            synchronized (scopedActive) {
+                MindStateRecord record = scopedActive.get(normalizedId);
+                if (record != null) {
+                    return Optional.of(record);
+                }
+            }
+        }
+        return findArchivedVersion(scope, normalizedId);
+    }
+
+    /**
+     * 在归档区里查找某个逻辑标识的<b>最近</b>归档版本。
+     *
+     * <p><b>为什么取最近的那一份</b>：
+     * 一个逻辑标识可能有多份归档版本（每次覆写留一份），
+     * 而「上一次它是什么」问的是<b>最近</b>的那次历史取值 ——
+     * 更早的版本是更早的历史，不属于这个问题的答案。
+     *
+     * @param scope         当前作用域
+     * @param normalizedId  已规范化的状态标识
+     * @return 最近的归档版本；没有时返回空
+     */
+    private Optional<MindStateRecord> findArchivedVersion(MemoryScope scope, String normalizedId) {
+        Map<String, MindStateRecord> scopedArchive = archivedByRowId.get(scope);
+        if (scopedArchive == null) {
             return Optional.empty();
         }
-        synchronized (scopedActive) {
-            return Optional.ofNullable(scopedActive.get(normalizedId));
+        List<MindStateRecord> candidates;
+        synchronized (scopedArchive) {
+            candidates = new ArrayList<>();
+            for (MindStateRecord record : scopedArchive.values()) {
+                if (record.id().equals(normalizedId)) {
+                    candidates.add(record);
+                }
+            }
         }
+        if (candidates.isEmpty()) {
+            return Optional.empty();
+        }
+        candidates.sort((left, right) -> right.createdAt().compareTo(left.createdAt()));
+        return Optional.of(candidates.get(0));
     }
 
     @Override
@@ -151,7 +213,7 @@ public final class InMemoryMindStateAdapter implements MindStatePort {
             throw new IllegalArgumentException("返回条数上限必须为正整数");
         }
         MemoryScope scope = scopeResolver.currentScope();
-        Map<String, MindStateRecord> scopedArchive = archived.get(scope);
+        Map<String, MindStateRecord> scopedArchive = archivedByRowId.get(scope);
         if (scopedArchive == null) {
             return List.of();
         }
@@ -175,8 +237,8 @@ public final class InMemoryMindStateAdapter implements MindStatePort {
         if (record == null) {
             return false;
         }
-        archiveFor(scope).put(normalizedId, record);
-        fingerprintsFor(scope).remove(fingerprintOf(record.dimension(), record.value()));
+        archiveVersion(scope, record);
+        fingerprintsFor(scope).remove(MindStateFingerprint.of(record.dimension(), record.value()));
         return true;
     }
 
@@ -217,7 +279,18 @@ public final class InMemoryMindStateAdapter implements MindStatePort {
             removed = scopedActive.size();
             scopedActive.clear();
         }
-        if (removed == 0) {
+        // 归档版本也必须一并删除 ——
+        // 「删除用户数据不留残留」要求的是该作用域下<b>全部</b>状态消失，
+        // 归档版本同样承载着关于这个人的推断，留着它等于没删。
+        Map<String, MindStateRecord> scopedArchive = archivedByRowId.get(scope);
+        int archivedRemoved = 0;
+        if (scopedArchive != null) {
+            synchronized (scopedArchive) {
+                archivedRemoved = scopedArchive.size();
+                scopedArchive.clear();
+            }
+        }
+        if (removed == 0 && archivedRemoved == 0) {
             return false;
         }
         fingerprintsFor(scope).clear();
@@ -265,31 +338,6 @@ public final class InMemoryMindStateAdapter implements MindStatePort {
     }
 
     /**
-     * 计算状态的语义指纹 —— 维度 + 归一化取值。
-     *
-     * <p><b>归一化规则</b>：去空白、转小写、折叠连续空白。
-     * 少了折叠这一步，「近期 焦虑」与「近期焦虑」会落成两条状态 ——
-     * 而它们在语义上是同一句判断。
-     *
-     * @param dimension 维度标签
-     * @param value     状态取值
-     * @return 语义指纹
-     */
-    private static String fingerprintOf(String dimension, String value) {
-        return dimension + '\u0000' + normalize(value);
-    }
-
-    /**
-     * 归一化状态取值 —— 去空白、转小写、折叠连续空白。
-     *
-     * @param value 原始取值
-     * @return 归一化后的取值
-     */
-    private static String normalize(String value) {
-        return value.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
-    }
-
-    /**
      * 返回当前作用域的活跃状态容器（不存在时创建）。
      *
      * @param scope 当前作用域
@@ -302,11 +350,35 @@ public final class InMemoryMindStateAdapter implements MindStatePort {
     /**
      * 返回当前作用域的归档容器（不存在时创建）。
      *
+     * <p><b>为什么以物理行标识为键</b>：
+     * 同一逻辑标识的多个归档版本必须<b>并存</b> ——
+     * 每次覆写都留下一份历史，而历史正是「当初为什么这么判断」的答案。
+     * 以逻辑标识为键会让后一次归档覆盖前一次，
+     * 于是「这个判断被改过几次」在内存侧就<b>丢掉了</b>。
+     *
      * @param scope 当前作用域
      * @return 归档容器
      */
     private Map<String, MindStateRecord> archiveFor(MemoryScope scope) {
-        return archived.computeIfAbsent(scope, ignored -> new LinkedHashMap<>());
+        return archivedByRowId.computeIfAbsent(scope, ignored -> new LinkedHashMap<>());
+    }
+
+    /**
+     * 把一条状态记入归档区。
+     *
+     * <p><b>为什么归档版本不共用逻辑标识</b>：
+     * 归档区里同一逻辑标识可能有多份版本（每次覆写留一份），
+     * 因此每份归档版本都<b>分配一个物理行标识</b> ——
+     * 与 PostgreSQL 侧「归档版本各占一行」的形态对齐。
+     *
+     * @param scope  当前作用域
+     * @param record 被归档的状态
+     */
+    private void archiveVersion(MemoryScope scope, MindStateRecord record) {
+        long sequence = archivedRowIds
+                .computeIfAbsent(scope, ignored -> new AtomicLong())
+                .incrementAndGet();
+        archiveFor(scope).put("archived-" + sequence, record);
     }
 
     /**

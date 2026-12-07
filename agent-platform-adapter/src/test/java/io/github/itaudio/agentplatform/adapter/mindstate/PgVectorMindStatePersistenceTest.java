@@ -91,7 +91,10 @@ class PgVectorMindStatePersistenceTest {
                     + "corrected BOOLEAN NOT NULL DEFAULT FALSE,"
                     + "fingerprint VARCHAR(4096) NOT NULL,"
                     + "archived BOOLEAN NOT NULL DEFAULT FALSE,"
-                    + "CONSTRAINT pk_agent_platform_mind_state PRIMARY KEY (row_id))");
+                    + PgVectorMindStateAdapter.ACTIVE_KEY_COLUMN + " VARCHAR(512) NULL,"
+                    + "CONSTRAINT pk_agent_platform_mind_state PRIMARY KEY (row_id),"
+                    + "CONSTRAINT ux_agent_platform_mind_state_active_key UNIQUE ("
+                    + PgVectorMindStateAdapter.ACTIVE_KEY_COLUMN + "))");
             statement.execute("DROP TABLE IF EXISTS " + PgVectorProvenanceAdapter.TABLE_NAME);
             statement.execute("CREATE TABLE " + PgVectorProvenanceAdapter.TABLE_NAME + " ("
                     + "state_id VARCHAR(256) NOT NULL,"

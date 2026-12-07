@@ -52,9 +52,29 @@ CREATE TABLE IF NOT EXISTS agent_platform_mind_state (
     corrected       BOOLEAN       NOT NULL DEFAULT FALSE,
     -- 语义指纹：维度 + 归一化取值，状态的幂等键。
     fingerprint     TEXT          NOT NULL,
+    -- 活跃键：唯一标识「某个逻辑状态标识的活跃版本」的那一行。
+    --
+    -- 为什么需要这一列：
+    --   「一个逻辑状态标识同时只能有一个活跃版本」这条不变量，
+    --   必须由数据库来强制 —— 只靠应用层的「先归档再写入」两步语句，
+    --   两个并发写者会同时观察到「没有活跃行」，
+    --   然后各自插入一条活跃行，于是同一逻辑状态出现两个活跃版本。
+    --   而「byDimension 返回的是当前生效的判断」这条语义一旦被破坏，
+    --   系统就无法回答「此刻该怎么理解这个人」。
+    --
+    -- 为什么用「可空的唯一列」而不是「部分唯一索引 WHERE archived = FALSE」：
+    --   部分唯一索引是 PostgreSQL 的写法，H2 不支持 ——
+    --   而本表必须在另一个真实 SQL 引擎（H2 的 PostgreSQL 兼容模式）上
+    --   被完整执行，否则这些语义只在本机拉不到 pgvector 镜像时才有覆盖。
+    --   活跃行填 active_key、归档行填 NULL：
+    --   SQL 标准下唯一约束视多个 NULL 为互不相等，
+    --   因此归档历史可以有多行，而活跃版本只有一行 ——
+    --   两种引擎行为一致。
+    active_key      TEXT          NULL,
     -- 归档标记：覆写前的旧取值移入归档 —— 归档不是删除，内容仍可回查。
     archived        BOOLEAN       NOT NULL DEFAULT FALSE,
     CONSTRAINT pk_agent_platform_mind_state PRIMARY KEY (row_id),
+    CONSTRAINT ux_agent_platform_mind_state_active_key UNIQUE (active_key),
     CONSTRAINT ck_agent_platform_mind_state_confidence CHECK (confidence >= 0.0 AND confidence <= 1.0)
 );
 

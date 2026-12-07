@@ -28,6 +28,12 @@ import io.github.itaudio.agentplatform.adapter.message.memory.InMemoryMessageBus
 import io.github.itaudio.agentplatform.adapter.message.rocketmq.RocketMqMessageBus;
 import io.github.itaudio.agentplatform.adapter.metrics.http.PrometheusMetricsSourceAdapter;
 import io.github.itaudio.agentplatform.adapter.metrics.local.LocalMetricsSourceAdapter;
+import io.github.itaudio.agentplatform.adapter.mindstate.intent.FallbackIntentReasoningAdapter;
+import io.github.itaudio.agentplatform.adapter.mindstate.intent.LlmIntentReasoningAdapter;
+import io.github.itaudio.agentplatform.adapter.mindstate.local.InMemoryMindStateAdapter;
+import io.github.itaudio.agentplatform.adapter.mindstate.local.InMemoryProvenanceAdapter;
+import io.github.itaudio.agentplatform.adapter.mindstate.pgvector.PgVectorMindStateAdapter;
+import io.github.itaudio.agentplatform.adapter.mindstate.pgvector.PgVectorProvenanceAdapter;
 import io.github.itaudio.agentplatform.adapter.model.fixed.FixedResponseModelProvider;
 import io.github.itaudio.agentplatform.adapter.model.http.HttpModelProvider;
 import io.github.itaudio.agentplatform.adapter.orchestration.mcp.FallbackMcpToolInvoker;
@@ -110,6 +116,15 @@ public final class ContractVerificationCatalog {
                     InMemorySemanticMemoryAdapter.IMPLEMENTATION_ID,
                     Mem0SemanticMemoryAdapter.IMPLEMENTATION_ID,
                     PgVectorSemanticMemoryAdapter.IMPLEMENTATION_ID)),
+            java.util.Map.entry("memory.mindstate", List.of(
+                    InMemoryMindStateAdapter.IMPLEMENTATION_ID,
+                    PgVectorMindStateAdapter.IMPLEMENTATION_ID)),
+            java.util.Map.entry("memory.provenance", List.of(
+                    InMemoryProvenanceAdapter.IMPLEMENTATION_ID,
+                    PgVectorProvenanceAdapter.IMPLEMENTATION_ID)),
+            java.util.Map.entry("memory.intent", List.of(
+                    LlmIntentReasoningAdapter.IMPLEMENTATION_ID,
+                    FallbackIntentReasoningAdapter.IMPLEMENTATION_ID)),
             java.util.Map.entry("eval.dataset", List.of(
                     LocalEvalDatasetAdapter.IMPLEMENTATION_ID,
                     FileEvalDatasetAdapter.IMPLEMENTATION_ID)),

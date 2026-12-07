@@ -265,6 +265,18 @@ class ContractVerificationCatalogTest {
                 io.github.itaudio.agentplatform.adapter.security.http.HttpThreatScannerAdapter
                         .IMPLEMENTATION_ID,
                 io.github.itaudio.agentplatform.adapter.security.local.LocalThreatScannerAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.mindstate.local.InMemoryMindStateAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.mindstate.pgvector.PgVectorMindStateAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.mindstate.local.InMemoryProvenanceAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.mindstate.pgvector.PgVectorProvenanceAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.mindstate.intent.LlmIntentReasoningAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.mindstate.intent.FallbackIntentReasoningAdapter
                         .IMPLEMENTATION_ID);
 
         List<String> uncovered = new java.util.ArrayList<>();

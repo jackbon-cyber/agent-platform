@@ -104,6 +104,14 @@ public final class PortImplementationIds {
     /** 溯源 —— 内存态（降级实现）。 */
     public static final String MEMORY_PROVENANCE_IN_MEMORY = "memory.provenance.in-memory";
 
+    // ---- 意图推理端口（memory.intent）--------------------------------------------------
+
+    /** 意图推理 —— 模型推理。 */
+    public static final String MEMORY_INTENT_LLM = "memory.intent.llm";
+
+    /** 意图推理 —— 规则兜底（降级实现）。 */
+    public static final String MEMORY_INTENT_FALLBACK = "memory.intent.fallback";
+
     // ---- 配置来源端口（config.source）--------------------------------------------------
 
     /** 配置来源 —— HTTP。 */
@@ -282,6 +290,8 @@ public final class PortImplementationIds {
                 MEMORY_MINDSTATE_PGVECTOR, MEMORY_MINDSTATE_IN_MEMORY));
         byPort.put("memory.provenance", Set.of(
                 MEMORY_PROVENANCE_PGVECTOR, MEMORY_PROVENANCE_IN_MEMORY));
+        byPort.put("memory.intent", Set.of(
+                MEMORY_INTENT_LLM, MEMORY_INTENT_FALLBACK));
         byPort.put("config.source", Set.of(CONFIG_SOURCE_HTTP, CONFIG_SOURCE_FILE));
         byPort.put("config.registry", Set.of(CONFIG_REGISTRY_HTTP, CONFIG_REGISTRY_LOCAL));
         byPort.put("audit.sink", Set.of(AUDIT_SINK_FILE, AUDIT_SINK_LOCAL));

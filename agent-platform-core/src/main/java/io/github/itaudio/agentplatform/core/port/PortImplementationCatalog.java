@@ -34,6 +34,12 @@ import io.github.itaudio.agentplatform.adapter.message.memory.InMemoryMessageBus
 import io.github.itaudio.agentplatform.adapter.message.rocketmq.RocketMqMessageBus;
 import io.github.itaudio.agentplatform.adapter.metrics.http.PrometheusMetricsSourceAdapter;
 import io.github.itaudio.agentplatform.adapter.metrics.local.LocalMetricsSourceAdapter;
+import io.github.itaudio.agentplatform.adapter.mindstate.intent.FallbackIntentReasoningAdapter;
+import io.github.itaudio.agentplatform.adapter.mindstate.intent.LlmIntentReasoningAdapter;
+import io.github.itaudio.agentplatform.adapter.mindstate.local.InMemoryMindStateAdapter;
+import io.github.itaudio.agentplatform.adapter.mindstate.local.InMemoryProvenanceAdapter;
+import io.github.itaudio.agentplatform.adapter.mindstate.pgvector.PgVectorMindStateAdapter;
+import io.github.itaudio.agentplatform.adapter.mindstate.pgvector.PgVectorProvenanceAdapter;
 import io.github.itaudio.agentplatform.adapter.model.fixed.FixedResponseModelProvider;
 import io.github.itaudio.agentplatform.adapter.model.http.HttpModelProvider;
 import io.github.itaudio.agentplatform.adapter.orchestration.mcp.FallbackMcpToolInvoker;
@@ -47,6 +53,7 @@ import io.github.itaudio.agentplatform.adapter.security.local.LocalThreatScanner
 import io.github.itaudio.agentplatform.spi.memory.EmbeddingStrategy;
 import io.github.itaudio.agentplatform.spi.memory.LexicalBagEmbeddingStrategy;
 import io.github.itaudio.agentplatform.spi.memory.ScopeResolver;
+import io.github.itaudio.agentplatform.spi.model.ModelProviderPort;
 import io.github.itaudio.agentplatform.spi.port.PortImplementationDescriptor;
 import java.net.URI;
 import java.nio.file.Path;
@@ -127,6 +134,12 @@ public final class PortImplementationCatalog {
 
     /** 实现参数键 —— 数据库口令。 */
     public static final String PARAM_JDBC_PASSWORD = "jdbc-password";
+
+    /** 实现参数键 —— 模型标识 —— 意图推理实现指定用哪个模型。 */
+    public static final String PARAM_MODEL_NAME = "model-name";
+
+    /** 默认模型标识 —— 意图推理实现未显式配置时使用。 */
+    public static final String DEFAULT_MODEL_NAME = "default";
 
     /**
      * 默认向量维度 —— 未配置时使用。
@@ -231,6 +244,21 @@ public final class PortImplementationCatalog {
                 InProcessSubAgentExecutor.PORT_ID, 10));
         descriptors.add(degraded(FallbackSubAgentExecutor.IMPLEMENTATION_ID,
                 FallbackSubAgentExecutor.PORT_ID, 900));
+        // 心智状态 —— 生产实现走 pgvector，内存态是降级实现。
+        descriptors.add(normal(PgVectorMindStateAdapter.IMPLEMENTATION_ID,
+                PgVectorMindStateAdapter.PORT_ID, 10));
+        descriptors.add(degraded(InMemoryMindStateAdapter.IMPLEMENTATION_ID,
+                InMemoryMindStateAdapter.PORT_ID, 900));
+        // 溯源 —— 与心智状态共用同一套存储，因此两侧的实现形态必须成对存在。
+        descriptors.add(normal(PgVectorProvenanceAdapter.IMPLEMENTATION_ID,
+                PgVectorProvenanceAdapter.PORT_ID, 10));
+        descriptors.add(degraded(InMemoryProvenanceAdapter.IMPLEMENTATION_ID,
+                InMemoryProvenanceAdapter.PORT_ID, 900));
+        // 意图推理 —— 模型推理是生产实现，规则兜底是降级实现。
+        descriptors.add(normal(LlmIntentReasoningAdapter.IMPLEMENTATION_ID,
+                LlmIntentReasoningAdapter.PORT_ID, 10));
+        descriptors.add(degraded(FallbackIntentReasoningAdapter.IMPLEMENTATION_ID,
+                FallbackIntentReasoningAdapter.PORT_ID, 900));
         return List.copyOf(descriptors);
     }
 
@@ -345,6 +373,22 @@ public final class PortImplementationCatalog {
                         request -> "子智能体 " + request.subAgentName() + " 未配置执行逻辑"));
         factories.put(FallbackSubAgentExecutor.IMPLEMENTATION_ID,
                 parameters -> new FallbackSubAgentExecutor());
+        factories.put(PgVectorMindStateAdapter.IMPLEMENTATION_ID,
+                parameters -> new PgVectorMindStateAdapter(
+                        scopeResolver, mindStateConnectionProvider(parameters)));
+        factories.put(InMemoryMindStateAdapter.IMPLEMENTATION_ID,
+                parameters -> new InMemoryMindStateAdapter(scopeResolver));
+        factories.put(PgVectorProvenanceAdapter.IMPLEMENTATION_ID,
+                parameters -> new PgVectorProvenanceAdapter(
+                        provenanceConnectionProvider(parameters)));
+        factories.put(InMemoryProvenanceAdapter.IMPLEMENTATION_ID,
+                parameters -> new InMemoryProvenanceAdapter());
+        factories.put(LlmIntentReasoningAdapter.IMPLEMENTATION_ID,
+                parameters -> new LlmIntentReasoningAdapter(
+                        () -> modelProviderOf(parameters),
+                        parameters.getOrDefault(PARAM_MODEL_NAME, DEFAULT_MODEL_NAME)));
+        factories.put(FallbackIntentReasoningAdapter.IMPLEMENTATION_ID,
+                parameters -> new FallbackIntentReasoningAdapter());
         return Map.copyOf(factories);
     }
 
@@ -377,6 +421,9 @@ public final class PortImplementationCatalog {
         required.put(HttpEvalJudgeAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
         required.put(PrometheusMetricsSourceAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
         required.put(HttpThreatScannerAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
+        required.put(PgVectorMindStateAdapter.IMPLEMENTATION_ID, List.of(PARAM_JDBC_URL));
+        required.put(PgVectorProvenanceAdapter.IMPLEMENTATION_ID, List.of(PARAM_JDBC_URL));
+        required.put(LlmIntentReasoningAdapter.IMPLEMENTATION_ID, List.of(PARAM_ENDPOINT));
         return Map.copyOf(required);
     }
 
@@ -571,5 +618,69 @@ public final class PortImplementationCatalog {
         String username = parameters.getOrDefault(PARAM_JDBC_USERNAME, "");
         String password = parameters.getOrDefault(PARAM_JDBC_PASSWORD, "");
         return () -> java.sql.DriverManager.getConnection(url, username, password);
+    }
+
+    /**
+     * 构造 pgvector 心智状态用的连接提供者。
+     *
+     * <p><b>为什么与检索侧、索引侧分开而不复用</b>：
+     * 三个连接供给接口是<b>三个互不相关的类型</b>，
+     * 各自定义在各自的实现类里 ——
+     * 强行统一成一个共享接口，会让「心智状态、检索、索引是三个不同的存储职责」
+     * 这件事在类型上不再可见。
+     *
+     * @param parameters 部署参数
+     * @return 连接提供者
+     * @throws IllegalStateException 连接串缺失时抛出
+     */
+    private static PgVectorMindStateAdapter.ConnectionProvider mindStateConnectionProvider(
+            Map<String, String> parameters) {
+        String url = required(parameters, PARAM_JDBC_URL);
+        String username = parameters.getOrDefault(PARAM_JDBC_USERNAME, "");
+        String password = parameters.getOrDefault(PARAM_JDBC_PASSWORD, "");
+        return () -> java.sql.DriverManager.getConnection(url, username, password);
+    }
+
+    /**
+     * 构造 pgvector 溯源用的连接提供者。
+     *
+     * <p><b>为什么与心智状态侧分开而不复用</b>：
+     * 同上 —— 两个连接供给接口是两个互不相关的类型，
+     * 各自定义在各自的实现类里。
+     *
+     * @param parameters 部署参数
+     * @return 连接提供者
+     * @throws IllegalStateException 连接串缺失时抛出
+     */
+    private static PgVectorProvenanceAdapter.ConnectionProvider provenanceConnectionProvider(
+            Map<String, String> parameters) {
+        String url = required(parameters, PARAM_JDBC_URL);
+        String username = parameters.getOrDefault(PARAM_JDBC_USERNAME, "");
+        String password = parameters.getOrDefault(PARAM_JDBC_PASSWORD, "");
+        return () -> java.sql.DriverManager.getConnection(url, username, password);
+    }
+
+    /**
+     * 构造意图推理用的模型提供方。
+     *
+     * <p><b>为什么这里直接构造 HTTP 模型提供方而不是解析模型端口</b>：
+     * 端口清单负责「有哪些候选实现」，
+     * 而<b>跨端口的组合</b>（意图推理要用模型端口选中的那个实现）
+     * 属于装配期接线，由能力层的绑定器完成。
+     * 清单层若也去解析模型端口，就会出现<b>两个地方各自决定模型实现</b>的分裂 ——
+     * 而「这次推理用哪个模型」必须只有一个答案。
+     * <p>
+     * 因此这里按同一套部署参数构造一个 HTTP 模型提供方，
+     * 让意图推理与模型端口<b>用同一组 endpoint / api-key</b> ——
+     * 配置写一次，两处生效。
+     *
+     * @param parameters 部署参数
+     * @return 模型提供方
+     * @throws IllegalStateException 模型服务地址缺失时抛出
+     */
+    private static ModelProviderPort modelProviderOf(Map<String, String> parameters) {
+        return new HttpModelProvider(
+                required(parameters, PARAM_ENDPOINT),
+                parameters.getOrDefault(PARAM_API_KEY, ""));
     }
 }

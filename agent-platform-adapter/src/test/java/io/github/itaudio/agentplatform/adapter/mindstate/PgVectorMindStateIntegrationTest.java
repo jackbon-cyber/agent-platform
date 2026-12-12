@@ -224,6 +224,9 @@ class PgVectorMindStateIntegrationTest {
      * @return 新的作用域归属主体标识
      */
     private static String useIsolatedScope() {
+        // 数据库不可用时必须先在这里跳过：resolver 只在启动成功路径上赋值，
+        // 若先碰 resolver 会把「环境不可用」误报成 NullPointer。
+        requireDatabase();
         String ownerKey = "user-" + SCOPE_SEQUENCE.incrementAndGet();
         resolver.switchTo("tenant-1", ownerKey);
         return ownerKey;

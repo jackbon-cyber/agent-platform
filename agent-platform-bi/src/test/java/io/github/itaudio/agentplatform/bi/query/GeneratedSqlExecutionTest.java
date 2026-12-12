@@ -1,6 +1,7 @@
 package io.github.itaudio.agentplatform.bi.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.github.itaudio.agentplatform.bi.semantic.DimensionDefinition;
 import io.github.itaudio.agentplatform.bi.semantic.EntityMapping;
@@ -16,8 +17,9 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 生成 SQL 的真实执行验证 —— 在 PostgreSQL 上跑一遍。
@@ -40,7 +42,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * 在 H2 上通过的 SQL 未必在 PostgreSQL 上能跑。
  * 而本测试的全部意义就是「在真实数据库上验证」，因此不能用近似品。
  */
-@Testcontainers
 class GeneratedSqlExecutionTest {
 
     /** PostgreSQL 容器 —— 复用本地已有的 pgvector 镜像。 */
@@ -60,6 +61,12 @@ class GeneratedSqlExecutionTest {
     /** 生成器。 */
     private static SqlGenerator generator;
 
+    /** 数据库是否可用 —— 不可用时逐条测试各自跳过，与其他集成测试保持一致。 */
+    private static boolean databaseAvailable;
+
+    /** 启动失败的原因 —— 写进跳过原因里，让「为什么没跑」可读。 */
+    private static RuntimeException startupFailure;
+
     /**
      * 启动容器并准备表与数据。
      *
@@ -67,7 +74,16 @@ class GeneratedSqlExecutionTest {
      */
     @BeforeAll
     static void setUp() throws Exception {
-        POSTGRES.start();
+        try {
+            assumeTrue(DockerClientFactory.instance().isDockerAvailable(),
+                    "Docker 环境不可用 —— 跳过真实 PostgreSQL 验证");
+            POSTGRES.start();
+            databaseAvailable = true;
+        } catch (RuntimeException exception) {
+            databaseAvailable = false;
+            startupFailure = exception;
+            return;
+        }
         semanticLayer = new ManualSemanticLayer(
                 List.of(new MetricDefinition(
                         "total_sales_amount", "销售额",
@@ -110,6 +126,17 @@ class GeneratedSqlExecutionTest {
                         ( 6100000, 200000, 'PAID', '华北区', '2026Q1'),
                         ( 9900000, 0, 'PENDING', '华东区', '2026Q1')""");
         }
+    }
+
+    /**
+     * 数据库不可用时逐条跳过 —— 类级假设会让整个测试类从报告里消失，
+     * 读者无法区分「被跳过」与「根本没写」。
+     */
+    @BeforeEach
+    void requireDatabase() {
+        assumeTrue(databaseAvailable,
+                "真实 PostgreSQL 不可用 —— 跳过本条测试"
+                        + (startupFailure == null ? "" : "（启动失败: " + startupFailure.getMessage() + "）"));
     }
 
     @Test

@@ -67,6 +67,40 @@ public class ApiExceptionHandler {
     }
 
     /**
+     * 审批单不存在。
+     *
+     * @param exception 异常
+     * @return 错误响应
+     */
+    @ExceptionHandler(io.github.itaudio.agentplatform.server.service.ApprovalNotFoundException.class)
+    public ResponseEntity<ApiError> handleApprovalNotFound(
+            io.github.itaudio.agentplatform.server.service.ApprovalNotFoundException exception) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of(
+                        ApiError.CODE_NOT_FOUND, exception.getMessage(), exception.approvalId()));
+    }
+
+    /**
+     * 审批决定冲突 —— 记录已被他人决定。
+     *
+     * <p><b>必须是 409 而不是 500 或静默覆盖</b>：
+     * 这是并发下的正常结果，调用方应重新读取最新状态再决定，
+     * 而不是以为自己写成功了。
+     *
+     * @param exception 异常
+     * @return 错误响应
+     */
+    @ExceptionHandler(
+            io.github.itaudio.agentplatform.spi.guardrails.store.ApprovalDecisionConflictException.class)
+    public ResponseEntity<ApiError> handleApprovalConflict(
+            io.github.itaudio.agentplatform.spi.guardrails.store.ApprovalDecisionConflictException
+                    exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of(
+                        ApiError.CODE_CONFLICT, exception.getMessage(), exception.approvalId()));
+    }
+
+    /**
      * 状态冲突。
      *
      * @param exception 异常

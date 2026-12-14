@@ -604,11 +604,41 @@ if (!ApprovalGate.allows(approvalStore.findLatestByToolCall(recordId).orElse(nul
 // 门禁通过后，仍然要走幂等边界
 ```
 
-### 步骤 5：验证
+### 步骤 5：发布度量与评估样本
+
+执行度量只是快照，没有出口就没人看得见。接上指标出口（依赖 Micrometer，由部署侧决定导出器）：
+
+```java
+// 未知与超时各自独立成指标，绝不并入失败 —— 处置方式完全不同
+new ExecutionMetricsExporter(meterRegistry).publish(new ExecutionMetrics(
+        succeeded, failed, unknown, timedOut, retried, outboxBacklog, durations));
+```
+
+把失败的调用导出成回归样本（默认脱敏；原文须显式请求并带标记）：
+
+```java
+// UNKNOWN / TIMEOUT 不会被导出 —— 它们连「实际结果」都答不上
+List<EvalSample> samples = EvalSampleFactory.fromCalls(toolCallRecords);
+// 与基线比，而不是与「零失败」比：回归集本来就有已知失败
+Optional<String> regression = EvalSampleFactory.regressionOf(
+        EvalReport.score(currentSamples), EvalReport.score(baselineSamples));
+```
+
+追踪里只放**提示词版本标识与摘要**，不放原文：
+
+```java
+PromptVersion version = PromptVersion.of("support-agent.system.v3", systemPrompt);
+// version.digest() 可比较、不可还原；版本内容本身归配置中心管理
+```
+
+### 步骤 6：验证
 
 ```bash
 mvn -pl agent-platform-adapter test -Dtest=PgApprovalStoreIntegrationTest
 mvn -pl agent-platform-spi test -Dtest=ApprovalGateTest,RetryPolicyTest
+mvn -pl agent-platform-core test -Dtest=ExecutionMetricsExporterTest
+mvn -pl agent-platform-runtime test -Dtest=RecoveryScanSchedulerTest
+mvn -pl agent-platform-server test -Dtest=ApprovalRestApiTest,RecoveryScanWiringTest
 mvn test
 ```
 
@@ -619,6 +649,9 @@ mvn test
 - [ ] 未知态有查证入口，查不到时返回 `UNVERIFIABLE`
 - [ ] 高危动作在执行前过了审批门禁
 - [ ] 批准之后仍然走幂等边界
+- [ ] 度量里未知与超时没有被并进失败
+- [ ] 评估样本默认脱敏，且未把未知态当成可比样本
+- [ ] 追踪里只放提示词版本标识，不放原文
 - [ ] 真实 PostgreSQL 上的集成测试通过（不是被跳过）
 
 ---

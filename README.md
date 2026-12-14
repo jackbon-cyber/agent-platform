@@ -274,6 +274,17 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 | 高危动作有人把关 | 人工审批门禁：有效批准才放行，决定不可逆，批准不破防重 |
 | 可观测但不泄露 | 默认脱敏 + 压缩哈希；提示词只记版本标识 |
 
+接入面（全部在 `spi`）：
+
+| 组件 | 作用 |
+|---|---|
+| `IdempotentInvocation` | 包裹外部调用，跨重试稳定去重 |
+| `ApprovalGate` + `ApprovalStore` | 执行前门禁；REST 入口 `/api/v1/approvals` |
+| `StaleCallScanner` / `LateArrivalHandler` | 恢复扫描与迟到处置（扫描默认关闭，只分流不重放） |
+| `ExecutionMetricsExporter` | 执行度量接入 Micrometer，未知与超时独立成指标 |
+| `EvalSampleFactory` | 失败调用导出为回归样本（默认脱敏） |
+| `PromptVersion` | 追踪中记录提示词版本标识与摘要 |
+
 ---
 
 ## 项目结构

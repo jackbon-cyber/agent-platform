@@ -826,6 +826,41 @@ AgentAssembler assembler = AgentAssembler.create(registry);
 
 拒绝**必须**说明理由 —— 没有理由的拒绝在审计时等于没有记录。
 
+**经 REST 操作审批**（平台服务形态）：
+
+| 动作 | 请求 |
+|---|---|
+| 申请 | `POST /api/v1/approvals`，体含 `approvalId`、`toolCallId`、`toolId`、`actionType`、`requestedBy`、`reason` |
+| 待审批清单 | `GET /api/v1/approvals?limit=50` |
+| 查一张 | `GET /api/v1/approvals/{approvalId}` |
+| 批准 | `POST /api/v1/approvals/{approvalId}/approve`，体含 `decidedBy`、`note` |
+| 拒绝 | `POST /api/v1/approvals/{approvalId}/reject`，体含 `decidedBy`、`note`（必填） |
+
+风险级别**由平台按工具与动作判定**，不由请求方声明：请求里说「这是只读操作」不会让它变成只读。
+认不出来的工具一律按「需审批」处理。
+
+并发下第二个人提交决定会收到 **409**，而不是静默覆盖前者的决定。
+
+### D.4.1 开启恢复扫描
+
+默认**关闭**。开启后平台按固定间隔扫描超期与结果未知的调用，并把发现记入审计中心：
+
+```yaml
+agent-platform:
+  recovery-scan:
+    enabled: true
+    interval-seconds: 60   # 扫描间隔
+    limit: 100             # 每类最多扫描条数
+```
+
+| 事实 | 含义 |
+|---|---|
+| 首轮立即执行 | 不等一个完整间隔，避免重启后第一分钟成为盲区 |
+| 只分流、不重放 | 扫描只回答「哪些调用需要谁来过问」，重放仍由查证结论与人工决定 |
+| 默认关闭 | 后台线程是部署方的显式选择，不是引入依赖的副作用 |
+| 失败不静默 | 某轮失败的原因可查询，不会让「看起来还在跑、实际每轮都失败」蒙混过去 |
+
+
 ### D.5 之后的排查顺序
 
 1. 看调用状态（D.1）。

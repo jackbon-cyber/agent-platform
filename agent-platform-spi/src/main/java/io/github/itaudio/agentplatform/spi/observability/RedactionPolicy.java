@@ -36,6 +36,17 @@ public final class RedactionPolicy {
             Pattern.compile("\\b1[3-9]\\d{9}\\b"),
             Pattern.compile("(?i)bearer\\s+[A-Za-z0-9._-]+"));
 
+    /**
+     * JSON 形态里的敏感键值对：{@code "password":"hunter2"}。
+     *
+     * <p><b>为什么纯文本路径也必须认键名</b>：
+     * 入参常以 JSON 文本保存（{@code ToolCallRecord.inputArgs} 就是字符串）。
+     * 只按值形态遮蔽（邮箱、手机号）会漏掉 {@code "token":"..."} 这类字段 ——
+     * 而它们的值看起来和普通字符串没有任何区别，认得出来的只有键名。
+     */
+    private static final Pattern JSON_SENSITIVE_FIELD = Pattern.compile(
+            "\"([A-Za-z0-9_-]+)\"\\s*:\\s*\"([^\"]*)\"");
+
     /** 遮蔽后的占位。 */
     public static final String MASK = "[已遮蔽]";
 
@@ -150,11 +161,34 @@ public final class RedactionPolicy {
      * @return 遮蔽后的文本
      */
     private static String maskSensitiveValues(String text) {
-        String masked = text;
+        String masked = maskJsonSensitiveFields(text);
         for (Pattern pattern : SENSITIVE_VALUE_PATTERNS) {
             masked = pattern.matcher(masked).replaceAll(MASK);
         }
         return masked;
+    }
+
+    /**
+     * 遮蔽 JSON 文本里敏感键对应的值。
+     *
+     * <p>只替换<b>值</b>，键名保留 —— 排障时需要知道「哪个字段被遮蔽了」。
+     *
+     * @param text 文本
+     * @return 遮蔽后的文本
+     */
+    private static String maskJsonSensitiveFields(String text) {
+        java.util.regex.Matcher matcher = JSON_SENSITIVE_FIELD.matcher(text);
+        StringBuilder builder = new StringBuilder();
+        while (matcher.find()) {
+            String key = matcher.group(1);
+            String replacement = isSensitiveKey(key)
+                    ? matcher.group(0).replace(matcher.group(2), MASK)
+                    // 非敏感字段原样保留：quoteReplacement 防止值里的 $ 被当成分组引用。
+                    : java.util.regex.Matcher.quoteReplacement(matcher.group(0));
+            matcher.appendReplacement(builder, replacement);
+        }
+        matcher.appendTail(builder);
+        return builder.toString();
     }
 
     /**

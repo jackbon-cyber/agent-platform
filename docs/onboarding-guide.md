@@ -94,13 +94,27 @@ permission        multiagent       toolsearch
 
 2. **按需接入组件**（都在 `spi` 里可直接用）：
    - `IdempotentInvocation`：把你的外部调用包起来（见二次开发指南第四章）
-   - `StaleCallScanner` / `LateArrivalHandler`：恢复扫描与迟到处置，由部署方的定时任务驱动
+   - `StaleCallScanner` / `LateArrivalHandler`：恢复扫描与迟到处置
    - `ApprovalGate` + 审批存储：高危动作的执行前门禁
    - `RedactionPolicy`：想记录提示词时先过它
+   - `ExecutionMetricsExporter`：把执行度量接到指标注册表（需要 Micrometer）
+   - `EvalSampleFactory`：把失败的调用导出成回归样本
+   - `PromptVersion`：追踪里放版本标识与摘要，而不是提示词原文
 
-> **两个必须知道的边界**：
-> ① 平台**没有**常驻的恢复扫描线程 —— 扫描要靠你的调度来触发；
-> ② 平台**默认不记录提示词原文** —— 要记录必须显式开启并接受泄露风险。
+3. **需要的话开启恢复扫描**（默认关闭）：
+
+```yaml
+agent-platform:
+  recovery-scan:
+    enabled: true
+    interval-seconds: 60
+```
+
+> **四个必须知道的边界**：
+> ① 恢复扫描**默认关闭**，且只分流记审计、**不自动重放**；
+> ② 平台**默认不记录提示词原文**，要记录必须显式开启并接受泄露风险；
+> ③ 审批通过**不等于**可以执行两次 —— 门禁之后仍走幂等边界；
+> ④ 提示词版本的内容归配置中心，平台只保存标识与摘要。
 
 ### 沙箱后端：部署侧探测，不在定义里
 

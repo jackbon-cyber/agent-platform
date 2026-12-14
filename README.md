@@ -244,8 +244,7 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 
 ### 关键设计决策（ADR）
 
-10 篇 ADR 记录了每个关键取舍的**选项 / 选定 / 理由 / 否决理由 / 代价**：
-
+12 篇 ADR 记录了每个关键取舍的**选项 / 选定 / 理由 / 否决理由 / 代价**：
 | ADR | 决策 |
 |---|---|
 | [0001](docs/adr/ADR-0001-port-in-spi.md) | 端口契约放在 `spi` 层 |
@@ -258,6 +257,22 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 | [0008](docs/adr/ADR-0008-ontology-reverse-extraction.md) | 本体反向提取 |
 | [0009](docs/adr/ADR-0009-bi-ontology-validation.md) | BI 本体校验 |
 | [0010](docs/adr/ADR-0010-xinchuang-abstract-only.md) | 信创只做抽象，不做具体适配 |
+| [0011](docs/adr/ADR-0011-mind-state-ports.md) | 心智状态的端口化 |
+| [0012](docs/adr/ADR-0012-agent-execution-unit.md) | Agent 执行单元：执行事实与一致性边界 |
+
+### 执行单元（Execution Unit）
+
+一次 Agent 执行的**短期事实与一致性边界**，与长期记忆（第 11 层心智状态）严格分工：
+
+| 保证 | 做法 |
+|---|---|
+| 外部副作用至多发生一次 | 跨重试稳定的幂等键 + 调用边界拦截 |
+| 超时不误判为失败 | 超时记为**结果未知**，禁止自动重放，必须先查证或转人工 |
+| 重启可续跑 | 检查点 + 调用流水取并集，已成功步骤绝不重跑 |
+| 终态不可逆 | 迟到回调只留痕，不改结论 |
+| 事件不丢 | 事务性发件箱（至少一次投递，消费方按事件标识去重） |
+| 高危动作有人把关 | 人工审批门禁：有效批准才放行，决定不可逆，批准不破防重 |
+| 可观测但不泄露 | 默认脱敏 + 压缩哈希；提示词只记版本标识 |
 
 ---
 

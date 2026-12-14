@@ -171,7 +171,16 @@ public final class PortImplementationIds {
     // ---- 意图解析端口（intent.resolver）------------------------------------------------
 
     /** 意图解析 —— 规则表。 */
+    /** 意图解析 —— 规则表（生产）。 */
     public static final String INTENT_RESOLVER_RULE = "intent.resolver.rule";
+
+    // ---- 执行单元端口（execution.unit）-----------------------------------------------
+
+    /** 执行单元 —— PostgreSQL 持久化（生产）。 */
+    public static final String EXECUTION_UNIT_POSTGRES = "execution.unit.postgres";
+
+    /** 执行单元 —— 内存态（降级实现，不跨进程存活）。 */
+    public static final String EXECUTION_UNIT_IN_MEMORY = "execution.unit.in-memory";
 
     /** 意图解析 —— 兜底（降级实现）。 */
     public static final String INTENT_RESOLVER_FALLBACK = "intent.resolver.fallback";
@@ -300,6 +309,7 @@ public final class PortImplementationIds {
         byPort.put("metrics.source", Set.of(METRICS_SOURCE_PROMETHEUS, METRICS_SOURCE_LOCAL));
         byPort.put("security.threat", Set.of(SECURITY_THREAT_HTTP, SECURITY_THREAT_LOCAL));
         byPort.put("intent.resolver", Set.of(INTENT_RESOLVER_RULE, INTENT_RESOLVER_FALLBACK));
+        byPort.put("execution.unit", Set.of(EXECUTION_UNIT_POSTGRES, EXECUTION_UNIT_IN_MEMORY));
         byPort.put("orchestration.mcp", Set.of(ORCHESTRATION_MCP_INVOKER, ORCHESTRATION_MCP_FALLBACK));
         byPort.put("orchestration.skill", Set.of(
                 ORCHESTRATION_SKILL_IN_MEMORY, ORCHESTRATION_SKILL_FALLBACK));

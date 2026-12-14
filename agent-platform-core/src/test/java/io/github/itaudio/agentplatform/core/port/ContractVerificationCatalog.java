@@ -29,6 +29,8 @@ import io.github.itaudio.agentplatform.adapter.message.rocketmq.RocketMqMessageB
 import io.github.itaudio.agentplatform.adapter.metrics.http.PrometheusMetricsSourceAdapter;
 import io.github.itaudio.agentplatform.adapter.metrics.local.LocalMetricsSourceAdapter;
 import io.github.itaudio.agentplatform.adapter.mindstate.intent.FallbackIntentReasoningAdapter;
+import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutionUnitAdapter;
+import io.github.itaudio.agentplatform.adapter.execution.postgres.PostgresExecutionUnitAdapter;
 import io.github.itaudio.agentplatform.adapter.mindstate.intent.LlmIntentReasoningAdapter;
 import io.github.itaudio.agentplatform.adapter.mindstate.local.InMemoryMindStateAdapter;
 import io.github.itaudio.agentplatform.adapter.mindstate.local.InMemoryProvenanceAdapter;
@@ -125,6 +127,10 @@ public final class ContractVerificationCatalog {
             java.util.Map.entry("memory.intent", List.of(
                     LlmIntentReasoningAdapter.IMPLEMENTATION_ID,
                     FallbackIntentReasoningAdapter.IMPLEMENTATION_ID)),
+            // 执行单元：内存实现已跑通契约；PostgreSQL 实现在 Docker 可用时跑同一组断言。
+            java.util.Map.entry("execution.unit", List.of(
+                    InMemoryExecutionUnitAdapter.IMPLEMENTATION_ID,
+                    PostgresExecutionUnitAdapter.IMPLEMENTATION_ID)),
             java.util.Map.entry("eval.dataset", List.of(
                     LocalEvalDatasetAdapter.IMPLEMENTATION_ID,
                     FileEvalDatasetAdapter.IMPLEMENTATION_ID)),

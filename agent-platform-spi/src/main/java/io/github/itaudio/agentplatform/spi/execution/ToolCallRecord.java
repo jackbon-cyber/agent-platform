@@ -164,4 +164,43 @@ public record ToolCallRecord(
                 recordId, tenantId, sessionId, instructionId, stepId, toolId, attempt + 1,
                 inputArgs, null, ToolCallStatus.RUNNING, deadlineAt, revision + 1, createdAt, now);
     }
+
+    /**
+     * 依据查证结论对<b>结果未知</b>的调用做出裁决。
+     *
+     * <p><b>为什么这不是「改写终态」</b>：
+     * {@link #complete} 拒绝改写终态，是为了防止<b>迟到</b>的结果覆盖已定论的事实。
+     * 而未知态本身不是一个结论，只是「我们还不知道该记什么」——
+     * 查证之后把它落成一个确定的结论，恰恰是审计要求的那一步。
+     *
+     * <p><b>但它仍然受严格限制</b>：
+     * <ul>
+     *   <li>只能从 {@code UNKNOWN}/{@code TIMEOUT} 出发；</li>
+     *   <li>目标必须是「已发生 / 未发生 / 转人工」三者之一；</li>
+     *   <li>每一次裁决都递增版本并记录原因，不会静默覆盖。</li>
+     * </ul>
+     *
+     * @param decided 裁决结论
+     * @param output  说明载荷（JSON 文本）
+     * @param now     裁决时刻
+     * @return 裁决后的流水
+     * @throws IllegalStateException 当前状态不是结果未知时抛出
+     */
+    public ToolCallRecord resolveUnknown(
+            ToolCallStatus decided, String output, Instant now) {
+        if (status != ToolCallStatus.UNKNOWN && status != ToolCallStatus.TIMEOUT) {
+            throw new IllegalStateException(
+                    "只有结果未知的调用才能被裁决，当前状态: " + status);
+        }
+        boolean allowedTarget = decided == ToolCallStatus.SUCCESS
+                || decided == ToolCallStatus.FAILED
+                || decided == ToolCallStatus.PENDING_APPROVAL;
+        if (!allowedTarget) {
+            throw new IllegalArgumentException(
+                    "裁决结论只能是已发生、未发生或转人工: " + decided);
+        }
+        return new ToolCallRecord(
+                recordId, tenantId, sessionId, instructionId, stepId, toolId, attempt,
+                inputArgs, output, decided, deadlineAt, revision + 1, createdAt, now);
+    }
 }

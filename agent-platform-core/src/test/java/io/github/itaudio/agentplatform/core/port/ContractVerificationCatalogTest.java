@@ -277,6 +277,10 @@ class ContractVerificationCatalogTest {
                 io.github.itaudio.agentplatform.adapter.mindstate.intent.LlmIntentReasoningAdapter
                         .IMPLEMENTATION_ID,
                 io.github.itaudio.agentplatform.adapter.mindstate.intent.FallbackIntentReasoningAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutionUnitAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.execution.postgres.PostgresExecutionUnitAdapter
                         .IMPLEMENTATION_ID);
 
         List<String> uncovered = new java.util.ArrayList<>();

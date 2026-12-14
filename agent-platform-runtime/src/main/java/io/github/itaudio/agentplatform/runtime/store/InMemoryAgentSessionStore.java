@@ -3,6 +3,7 @@ package io.github.itaudio.agentplatform.runtime.store;
 import io.github.itaudio.agentplatform.runtime.tenant.TenantFilter;
 import io.github.itaudio.agentplatform.spi.governance.AgentSession;
 import io.github.itaudio.agentplatform.spi.governance.store.AgentSessionStore;
+import io.github.itaudio.agentplatform.spi.governance.store.SessionRevisionConflictException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,7 +53,8 @@ public final class InMemoryAgentSessionStore implements AgentSessionStore {
         String tenantId = tenantFilter.currentTenant();
         AgentSession scoped = new AgentSession(
                 tenantId, session.sessionId(), session.agentName(), session.version(),
-                session.userId(), session.state(), session.createdAt(), session.terminatedAt());
+                session.userId(), session.state(), session.createdAt(), session.terminatedAt(),
+                session.revision());
         sessions.put(scoped.sessionId(), scoped);
         return scoped;
     }
@@ -74,11 +76,23 @@ public final class InMemoryAgentSessionStore implements AgentSessionStore {
     }
 
     @Override
-    public synchronized AgentSession update(AgentSession session) {
+    public synchronized AgentSession update(AgentSession session, long expectedRevision) {
         String tenantId = tenantFilter.currentTenant();
+        AgentSession existing = sessions.get(session.sessionId());
+        if (existing == null || !tenantFilter.inCurrentTenant(existing.tenantId())) {
+            // 不存在与跨租户不可区分 —— 与 find 的口径一致。
+            throw new SessionRevisionConflictException(
+                    session.sessionId(), expectedRevision, -1L);
+        }
+        if (existing.revision() != expectedRevision) {
+            // 版本不匹配：拒绝写入，且绝不改动库中数据。
+            throw new SessionRevisionConflictException(
+                    session.sessionId(), expectedRevision, existing.revision());
+        }
         AgentSession scoped = new AgentSession(
                 tenantId, session.sessionId(), session.agentName(), session.version(),
-                session.userId(), session.state(), session.createdAt(), session.terminatedAt());
+                session.userId(), session.state(), session.createdAt(), session.terminatedAt(),
+                session.revision());
         sessions.put(scoped.sessionId(), scoped);
         return scoped;
     }

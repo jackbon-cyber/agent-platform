@@ -12,6 +12,10 @@ import java.util.Optional;
  * <p><b>并发控制的责任在本层</b>：实现方须保证同一会话的并发请求被串行化
  * 或按配置拒绝 —— 这是"会话状态不错乱"的落点，
  * 上层业务代码只管"拿不到轮次就报错"，不自己发明锁。
+ *
+ * <p><b>乐观锁也在本层</b>：{@link #update} 必须比对 {@code revision}，
+ * 不匹配即拒绝。这样并发语义随存储实现走 ——
+ * 换成数据库实现时行锁/条件更新自然生效，业务代码一行不改。
  */
 public interface AgentSessionStore {
 
@@ -32,12 +36,21 @@ public interface AgentSessionStore {
     Optional<AgentSession> find(String sessionId);
 
     /**
-     * 更新会话状态。
+     * 按乐观锁版本<b>条件</b>更新会话。
      *
-     * @param session 更新后的会话实体
+     * <p><b>实现方必须保证</b>：仅当库中当前版本等于 {@code expectedRevision}
+     * 时才写入；否则抛出 {@link SessionRevisionConflictException}，
+     * 且<b>不得改动</b>库中任何数据。
+     *
+     * <p><b>为什么把期望版本显式传参</b>：若靠「传入实体的版本减一」隐式推断，
+     * 调用方一旦忘了自增就变成静默写覆盖 —— 显式参数让错误在编译期就暴露。
+     *
+     * @param session          更新后的会话实体（携带新版本）
+     * @param expectedRevision 调用方读取时的版本
      * @return 更新后的会话实体
+     * @throws SessionRevisionConflictException 版本不匹配时抛出
      */
-    AgentSession update(AgentSession session);
+    AgentSession update(AgentSession session, long expectedRevision);
 
     /**
      * 列出当前租户下的全部会话。

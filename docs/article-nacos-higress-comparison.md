@@ -20,7 +20,7 @@
 | 10 | L1–L5 执行门禁 + HITL（高风险工具人工确认） | `deploy/higress` executionGating；平台侧执行单元审批（`approval`）既有能力 | 📄 |
 | 11 | 提示注入/工具投毒防御 | `deploy/higress` threatDefense；平台侧 `security.threat` 端口契约测试既有 | 📄 |
 | 12 | 五级流控：租户/Agent/用户/服务/工具限流 + 熔断 + 重试幂等键 | `deploy/higress` trafficGovernance；重试须带稳定 `Idempotency-Key`（对齐 `ToolCallRecord.idempotencyKey`） | 📄 |
-| 13 | 真实 Nacos 3.x / Higress 集群端到端联调 | Nacos 3.2.4 + MySQL 8 本地实服已联调（注册/查找/列表/发现/重注册/注销全链路，见下方证据）；Higress 2.2.8 镜像受网络限制未拉起，CRD 字段未核对 | ⚠️ Nacos ✅ / Higress 见 known-limitations「Nacos / Higress 真实集群」 |
+| 13 | 真实 Nacos 3.x / Higress 集群端到端联调 | Nacos 3.2.4 + MySQL 8 本地实服已联调（注册/查找/列表/发现/重注册/注销全链路，见下方证据）；Higress 2.2.8 all-in-one 本地实服已拉起并完成 McpBridge CRD 创建/回读/删除验证（见下方证据），REST→MCP 全链路演练未做 | ⚠️ Nacos ✅ / Higress CRD ✅・全链路见 known-limitations「Nacos / Higress 真实集群」 |
 
 ## 验证证据
 
@@ -30,11 +30,13 @@
   - 同名同版本再次 `POST` 返回 HTTP 409（`code=20005` 资源冲突），适配器捕获后改走 `PUT` + `overrideExisting=true`，并保留首次 `registeredAt`，保证重注册幂等语义。
   - 9080 端口的 `/v0/servers` 只暴露官方 MCP 注册协议、不含完整工具 Schema，完整定义在管理面详情中，故 `discoverTools()` 从服务器详情展开工具目录。
   - Nacos 3.2.4 在 JDK 21 上需 `--add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED`（JRaft 访问 `ArrayList.elementData`），MySQL JDBC 需 `allowPublicKeyRetrieval=true` 且 `socketTimeout` 放宽到 60000。
+- Higress 真实联调（2026-12-25）：本地镜像 `higress/all-in-one:latest` 经 jar 内 `higress-console.build.version=2.2.8` 核实为 2.2.8，已重打标签 `all-in-one:2.2.8`（与 `latest` 同一镜像 ID `f4c603296c4e`，仅别名不占双份空间，双标签图示非两个容器）。容器 `higress-verify` 启动后控制台 8001 返回 200；内嵌 apiserver（`https://127.0.0.1:18443`）上实测 `McpBridge`（`networking.higress.io/v1`）创建 → 回读 → 删除：提交 `spec.registries[{type:nacos3,name:nacos-verify,domain:127.0.0.1:8848,port:8848}]` 成功建为 `verify-bridge`，回读字段一致，删除成功。注意真实 CRD 只有 `spec.registries[]`（type/name/domain/port），本文档 `deploy/higress/mcp-bridge.yaml` 是平台侧映射样例而非可直接 apply 的 CR，REST→MCP 工具生成走控制台/`/app/tools/mcp/openapiToMcpserver.sh`，未在本轮做存量 REST 全链路演练。
+- 镜像存储：Docker Desktop 数据盘在 F 盘（`settings-store.json` 中 `DataFolder=F:\DockerData`，`F:\DockerData\wsl\disk\docker_data.vhdx` 约 30.9GB）；C 盘 `%LOCALAPPDATA%\Docker\wsl\main\ext4.vhdx` 仅 0.16GB 壳文件，后续拉取自动进 F 盘。
 - 三表一致性：`PortIdentifierConsistencyTest`、`PortImplementationCatalogTest`、`ContractVerificationCatalogTest`（全量 `mvn test` 时一并通过）。
 - SPI 纯度：无 `com.alibaba.nacos:*` 依赖（ADR-0006 Enforcer）。
 
 ## 未完成项（checklist，逐项跟踪）
 
 - [x] 在真实 Nacos 3.2.4 环境联调管理面 OpenAPI 报文（信封、字段名、错误码：409/`20005`、404/`50000`），差异已回写 `HttpMcpRegistryAdapter` 与契约测试桩。
-- [ ] 在目标 Higress 2.2.8 版本核对 McpBridge/流控 CRD 字段后，将 `deploy/higress/mcp-bridge.yaml` 样例转为可 apply 清单（本机拉取 `higress/all-in-one:2.2.8` 受网络/令牌限制未完成，见 known-limitations）。
+- [x] 在目标 Higress 2.2.8 版本核对 McpBridge CRD 字段（2026-12-25 本地 all-in-one 实服验证：`networking.higress.io/v1`、`spec.registries[].type/name/domain/port`，创建/回读/删除通过）。注：`deploy/higress/mcp-bridge.yaml` 仍是平台侧映射样例、非可直接 apply 的 CR（REST→MCP 工具生成走 Higress 控制台的 OpenAPI 转换），流控 CRD 字段未在本轮核对。
 - [ ] 存量 REST 服务真实接入演练（桥接→目录登记→Agent 调用→限流/熔断/HITL 全链路）。

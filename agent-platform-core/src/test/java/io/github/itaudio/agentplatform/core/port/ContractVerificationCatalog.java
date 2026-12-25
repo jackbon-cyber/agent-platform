@@ -4,7 +4,9 @@ import io.github.itaudio.agentplatform.adapter.audit.file.FileAuditSinkAdapter;
 import io.github.itaudio.agentplatform.adapter.audit.local.LocalAuditSinkAdapter;
 import io.github.itaudio.agentplatform.adapter.config.file.FileConfigAdapter;
 import io.github.itaudio.agentplatform.adapter.config.http.HttpConfigSourceAdapter;
+import io.github.itaudio.agentplatform.adapter.config.http.HttpMcpRegistryAdapter;
 import io.github.itaudio.agentplatform.adapter.config.http.HttpRegistryAdapter;
+import io.github.itaudio.agentplatform.adapter.config.local.LocalMcpRegistryAdapter;
 import io.github.itaudio.agentplatform.adapter.config.local.LocalRegistryAdapter;
 import io.github.itaudio.agentplatform.adapter.eval.file.FileEvalDatasetAdapter;
 import io.github.itaudio.agentplatform.adapter.eval.http.HttpEvalJudgeAdapter;
@@ -85,6 +87,9 @@ public final class ContractVerificationCatalog {
             java.util.Map.entry("config.registry", List.of(
                     LocalRegistryAdapter.IMPLEMENTATION_ID,
                     HttpRegistryAdapter.IMPLEMENTATION_ID)),
+            java.util.Map.entry("config.mcp-registry", List.of(
+                    LocalMcpRegistryAdapter.IMPLEMENTATION_ID,
+                    HttpMcpRegistryAdapter.IMPLEMENTATION_ID)),
             java.util.Map.entry("intent.resolver", List.of(
                     RuleTableIntentResolver.IMPLEMENTATION_ID,
                     FallbackIntentResolver.IMPLEMENTATION_ID)),

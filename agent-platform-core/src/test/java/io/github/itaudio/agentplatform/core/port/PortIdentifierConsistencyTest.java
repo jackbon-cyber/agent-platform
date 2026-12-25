@@ -6,6 +6,7 @@ import io.github.itaudio.agentplatform.spi.audit.AuditSinkPort;
 import io.github.itaudio.agentplatform.spi.audit.MetricsSourcePort;
 import io.github.itaudio.agentplatform.spi.config.AiConfigSourcePort;
 import io.github.itaudio.agentplatform.spi.config.AiRegistryPort;
+import io.github.itaudio.agentplatform.spi.config.McpRegistryPort;
 import io.github.itaudio.agentplatform.spi.eval.EvalDatasetPort;
 import io.github.itaudio.agentplatform.spi.eval.EvalJudgePort;
 import io.github.itaudio.agentplatform.spi.intent.IntentResolverPort;
@@ -75,6 +76,7 @@ class PortIdentifierConsistencyTest {
             MetricsSourcePort.PORT_ID,
             AiConfigSourcePort.PORT_ID,
             AiRegistryPort.PORT_ID,
+            McpRegistryPort.PORT_ID,
             EvalDatasetPort.PORT_ID,
             EvalJudgePort.PORT_ID,
             IntentResolverPort.PORT_ID,

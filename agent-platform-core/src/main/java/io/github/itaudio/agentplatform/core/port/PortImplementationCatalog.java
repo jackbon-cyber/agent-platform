@@ -4,7 +4,9 @@ import io.github.itaudio.agentplatform.adapter.audit.file.FileAuditSinkAdapter;
 import io.github.itaudio.agentplatform.adapter.audit.local.LocalAuditSinkAdapter;
 import io.github.itaudio.agentplatform.adapter.config.file.FileConfigAdapter;
 import io.github.itaudio.agentplatform.adapter.config.http.HttpConfigSourceAdapter;
+import io.github.itaudio.agentplatform.adapter.config.http.HttpMcpRegistryAdapter;
 import io.github.itaudio.agentplatform.adapter.config.http.HttpRegistryAdapter;
+import io.github.itaudio.agentplatform.adapter.config.local.LocalMcpRegistryAdapter;
 import io.github.itaudio.agentplatform.adapter.config.local.LocalRegistryAdapter;
 import io.github.itaudio.agentplatform.adapter.eval.file.FileEvalDatasetAdapter;
 import io.github.itaudio.agentplatform.adapter.eval.http.HttpEvalJudgeAdapter;
@@ -184,7 +186,7 @@ public final class PortImplementationCatalog {
      * @return 实现描述清单
      */
     public static List<PortImplementationDescriptor> descriptors() {
-        List<PortImplementationDescriptor> descriptors = new ArrayList<>(36);
+        List<PortImplementationDescriptor> descriptors = new ArrayList<>(38);
         descriptors.add(normal(HttpModelProvider.IMPLEMENTATION_ID, HttpModelProvider.PORT_ID, 10));
         descriptors.add(degraded(FixedResponseModelProvider.IMPLEMENTATION_ID,
                 FixedResponseModelProvider.PORT_ID, 900));
@@ -217,6 +219,8 @@ public final class PortImplementationCatalog {
         descriptors.add(degraded(FileConfigAdapter.IMPLEMENTATION_ID, FileConfigAdapter.PORT_ID, 900));
         descriptors.add(normal(HttpRegistryAdapter.IMPLEMENTATION_ID, HttpRegistryAdapter.PORT_ID, 10));
         descriptors.add(degraded(LocalRegistryAdapter.IMPLEMENTATION_ID, LocalRegistryAdapter.PORT_ID, 900));
+        descriptors.add(normal(HttpMcpRegistryAdapter.IMPLEMENTATION_ID, HttpMcpRegistryAdapter.PORT_ID, 10));
+        descriptors.add(degraded(LocalMcpRegistryAdapter.IMPLEMENTATION_ID, LocalMcpRegistryAdapter.PORT_ID, 900));
         descriptors.add(normal(FileAuditSinkAdapter.IMPLEMENTATION_ID, FileAuditSinkAdapter.PORT_ID, 10));
         descriptors.add(degraded(LocalAuditSinkAdapter.IMPLEMENTATION_ID, LocalAuditSinkAdapter.PORT_ID, 900));
         descriptors.add(normal(FileEvalDatasetAdapter.IMPLEMENTATION_ID,
@@ -345,6 +349,10 @@ public final class PortImplementationCatalog {
         factories.put(HttpRegistryAdapter.IMPLEMENTATION_ID,
                 parameters -> new HttpRegistryAdapter(required(parameters, PARAM_BASE_URI)));
         factories.put(LocalRegistryAdapter.IMPLEMENTATION_ID, parameters -> new LocalRegistryAdapter());
+        factories.put(HttpMcpRegistryAdapter.IMPLEMENTATION_ID,
+                parameters -> new HttpMcpRegistryAdapter(required(parameters, PARAM_BASE_URI)));
+        factories.put(LocalMcpRegistryAdapter.IMPLEMENTATION_ID,
+                parameters -> new LocalMcpRegistryAdapter());
         factories.put(FileAuditSinkAdapter.IMPLEMENTATION_ID,
                 parameters -> new FileAuditSinkAdapter(
                         requiredPath(parameters, PARAM_FILE),
@@ -439,6 +447,7 @@ public final class PortImplementationCatalog {
         required.put(HttpConfigSourceAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
         required.put(FileConfigAdapter.IMPLEMENTATION_ID, List.of(PARAM_FILE));
         required.put(HttpRegistryAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
+        required.put(HttpMcpRegistryAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
         required.put(FileAuditSinkAdapter.IMPLEMENTATION_ID, List.of(PARAM_FILE, PARAM_ARCHIVE_FILE));
         required.put(FileEvalDatasetAdapter.IMPLEMENTATION_ID, List.of(PARAM_DIRECTORY));
         required.put(HttpEvalJudgeAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));

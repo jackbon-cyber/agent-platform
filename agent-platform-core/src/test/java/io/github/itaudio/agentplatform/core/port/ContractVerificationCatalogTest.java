@@ -246,6 +246,10 @@ class ContractVerificationCatalogTest {
                         .IMPLEMENTATION_ID,
                 io.github.itaudio.agentplatform.adapter.config.local.LocalRegistryAdapter
                         .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.config.http.HttpMcpRegistryAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.config.local.LocalMcpRegistryAdapter
+                        .IMPLEMENTATION_ID,
                 io.github.itaudio.agentplatform.adapter.audit.file.FileAuditSinkAdapter
                         .IMPLEMENTATION_ID,
                 io.github.itaudio.agentplatform.adapter.audit.local.LocalAuditSinkAdapter

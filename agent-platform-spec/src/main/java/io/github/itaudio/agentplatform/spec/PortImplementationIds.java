@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 端口实现标识的<b>唯一来源</b> —— 36 个端口实现标识的收敛常量表。
+ * 端口实现标识的<b>唯一来源</b> —— 38 个端口实现标识的收敛常量表。
  *
  * <p><b>为什么标识要放在 spec 层</b>：端口实现标识同时出现在四处：
  * <ol>
@@ -127,6 +127,14 @@ public final class PortImplementationIds {
 
     /** 配置注册表 —— 本地（降级实现）。 */
     public static final String CONFIG_REGISTRY_LOCAL = "config.registry.local";
+
+    // ---- MCP 注册中心端口（config.mcp-registry）----------------------------------------
+
+    /** MCP 注册中心 —— HTTP（Nacos MCP Registry OpenAPI，生产实现）。 */
+    public static final String CONFIG_MCP_REGISTRY_HTTP = "config.mcp-registry.http";
+
+    /** MCP 注册中心 —— 本地（降级实现）。 */
+    public static final String CONFIG_MCP_REGISTRY_LOCAL = "config.mcp-registry.local";
 
     // ---- 审计出口端口（audit.sink）------------------------------------------------------
 
@@ -303,6 +311,7 @@ public final class PortImplementationIds {
                 MEMORY_INTENT_LLM, MEMORY_INTENT_FALLBACK));
         byPort.put("config.source", Set.of(CONFIG_SOURCE_HTTP, CONFIG_SOURCE_FILE));
         byPort.put("config.registry", Set.of(CONFIG_REGISTRY_HTTP, CONFIG_REGISTRY_LOCAL));
+        byPort.put("config.mcp-registry", Set.of(CONFIG_MCP_REGISTRY_HTTP, CONFIG_MCP_REGISTRY_LOCAL));
         byPort.put("audit.sink", Set.of(AUDIT_SINK_FILE, AUDIT_SINK_LOCAL));
         byPort.put("eval.dataset", Set.of(EVAL_DATASET_FILE, EVAL_DATASET_LOCAL));
         byPort.put("eval.judge", Set.of(EVAL_JUDGE_HTTP, EVAL_JUDGE_RULE));

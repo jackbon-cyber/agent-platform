@@ -150,12 +150,12 @@
 
 ---
 
-## 九、Nacos / Higress 真实集群 —— 协议桩已验证，真实环境联调未做
+## 九、Nacos / Higress 真实集群 —— Nacos 3.2.4 已实服联调，Higress 2.2.8 未拉起验证
 
 | 项 | 说明 |
 |---|---|
-| **状态** | 🔶 控制面契约与两实现已交付（真实 HTTP 往返桩验证）；真实 Nacos 3.x / Higress 集群联调未执行 |
-| **已具备** | `config.mcp-registry`（`McpRegistryPort`）：幂等注册/注销、名+版本查找、目录发现、Schema 契约层校验、降级显式声明；生产实现 `HttpMcpRegistryAdapter` 走 HTTP OpenAPI（无厂商 SDK，ADR-0006）；`deploy/nacos/`、`deploy/higress/` 部署样例承载桥接/双路径/五级流控/八维安全 |
-| **未具备** | 真实 Nacos 3.x 的 `/mcp/servers` 报文细节（信封、字段、错误码）联调；目标 Higress 版本 CRD 字段核对；存量 REST 真实接入全链路演练 |
-| **原因** | 本地无真实 Nacos/Higress 集群。用猜测的报文/CRD 产出「已联调」代码，其假设在真实版本上必然漂移；适配器已对信封、404 回退、数组展开做防御式解析，待真实环境复核 |
-| **后续动作** | 有集群后按 `docs/article-nacos-higress-comparison.md` 未完成 checklist 逐项联调并回写差异；平台契约与业务代码零改动（只调 adapter 与部署清单） |
+| **状态** | 🟡 Nacos 3.2.4 已对真实服务（standalone + MySQL 8.0）联调通过（含独立验证程序全链路）；Higress 2.2.8 镜像因本机网络/注册表令牌限制未拉起，CRD 字段未核对 |
+| **已具备** | `config.mcp-registry`（`McpRegistryPort`）：幂等注册/注销、名+版本查找、目录发现、Schema 契约层校验、降级显式声明；生产实现 `HttpMcpRegistryAdapter` 对齐 Nacos 3.2.4 管理面 OpenAPI `/v3/admin/ai/mcp`（无厂商 SDK，ADR-0006）：`serverSpecification`/`toolSpecification`/`endpointSpecification` 为 JSON 字符串、协议 `mcp-streamable`、端点 `REF`、`capabilities=["TOOL"]`、工具参数转 `inputSchema`、平台字段保留在 `toolSpec.extensions`；同名同版本重注册 `POST` 返回 409（`code=20005`）时自动改走 `PUT` + `overrideExisting=true` 并保留首次 `registeredAt`；注销不存在返回 404（`code=50000`）按幂等成功处理；`discoverTools()` 从服务器详情 `toolSpec` 展开（9080 `/v0/servers` 不含完整工具 Schema）；`deploy/nacos/`、`deploy/higress/` 部署样例承载桥接/双路径/五级流控/八维安全 |
+| **未具备** | Higress 2.2.8 的 McpBridge/流控 CRD 字段核对与样例转可 apply 清单；存量 REST 经 Higress 桥接的真实接入全链路演练（桥接→目录登记→Agent 调用→限流/熔断/HITL）；Nacos 3.2.4 集群模式（多副本/鉴权开启）下的联调 |
+| **原因** | 本机拉取 `higress/all-in-one:2.2.8` 反复受注册表令牌/网络解析失败影响（本地仅有 `all-in-one:latest` 缓存且版本不确定），强行用未核对版本的 CRD 产出「可 apply」清单，其字段假设在 2.2.8 上必然漂移；Nacos 侧已用真实 3.2.4 服务验证，运行前置条件（JDK 21 `--add-opens` 三项、MySQL JDBC `allowPublicKeyRetrieval=true`、`socketTimeout=60000`、`nacos.ai.mcp.registry.enabled=true`）见 `docs/article-nacos-higress-comparison.md` 验证证据 |
+| **后续动作** | 网络可用时拉起 Higress 2.2.8 核对 CRD 字段并回写 `deploy/higress/mcp-bridge.yaml`；再按 `docs/article-nacos-higress-comparison.md` 未完成 checklist 做存量 REST 全链路演练；平台契约与业务代码零改动（只调 adapter 与部署清单） |

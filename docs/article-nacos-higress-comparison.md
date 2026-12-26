@@ -1,4 +1,4 @@
-# 文章对比完成度清单：Nacos + Higress 企业级 MCP 架构 vs agent-platform
+﻿# 文章对比完成度清单：Nacos + Higress 企业级 MCP 架构 vs agent-platform
 
 > 对照文章《Nacos + Higress 构建企业级 MCP 架构：不改一行代码，让存量业务安全全面接入 AI》
 > 关联变更：`openspec/changes/add-nacos-higress-mcp-registry/`（spec-driven-flow-pro）
@@ -17,10 +17,10 @@
 | 7 | 双路径域名路由（MCP 面 vs 存量 REST 面） | `deploy/higress/mcp-bridge.yaml` routing.domains/rules | 📄 |
 | 8 | 消费者认证 + 三身份分离（消费者/Agent/工具） | `deploy/higress` security.identities；平台侧 `Security`/`ThreatScannerPort` 既有能力；实服 `key-auth` WasmPlugin 生效验证（401 拒绝无 key/错误 key，带 key 通过） | ✅ 认证插件实服生效 / 📄 三身份样例 |
 | 9 | 八维安全：RBAC/ABAC、多租户、凭据管理、抗 SSRF、数据脱敏 | `deploy/higress` security.* 样例；凭据走外部密钥管理；实服 `request-block` WasmPlugin 生效验证（403 阻断） | ✅ 拦截插件实服生效 / 📄 其余样例 |
-| 10 | L1–L5 执行门禁 + HITL（高风险工具人工确认） | `deploy/higress` executionGating；平台侧执行单元审批（`approval`）既有能力 | 📄 |
+| 10 | L1–L5 执行门禁 + HITL（高风险工具人工确认） | `deploy/higress` executionGating；平台侧执行单元审批（`approval`）既有能力；实服 `ext-auth` WasmPlugin 2.0.5 + 审批回调 `hitl-approval-service.py` 对高风险 `cancel_order` 执行 403 拒绝 / 带 `x-approval-token` 200 放行（见证据） | ✅ HITL 审批回调插件级实服验证 / 📄 L1–L5 样例 |
 | 11 | 提示注入/工具投毒防御 | `deploy/higress` threatDefense；平台侧 `security.threat` 端口契约测试既有 | 📄 |
-| 12 | 五级流控：租户/Agent/用户/服务/工具限流 + 熔断 + 重试幂等键 | `deploy/higress` trafficGovernance；重试须带稳定 `Idempotency-Key`（对齐 `ToolCallRecord.idempotencyKey`） | 📄 |
-| 13 | 真实 Nacos 3.x / Higress 集群端到端联调 | Nacos 3.2.4 + MySQL 8 本地实服（注册/查找/列表/发现/重注册/注销全链路）；Higress 2.2.8 all-in-one 实服 McpBridge CRD + OpenAPI→MCP 工具转换 + SSE/Redis 会话 + Agent 工具调用 + key-auth 认证全链路通过（见下方证据与 `deploy/higress/verify/`） | ✅ 实服全链路验证（单节点；流控/HITL 插件级压测见已知限制） |
+| 12 | 五级流控：租户/Agent/用户/服务/工具限流 + 熔断 + 重试幂等键 | `deploy/higress` trafficGovernance；重试须带稳定 `Idempotency-Key`（对齐 `ToolCallRecord.idempotencyKey`）；实服 `key-rate-limit` WasmPlugin 2.0.1（`limit_by_header=x-api-key`，3 QPS）12 并发突发 `200:3 / 429:9`（见证据） | ✅ 维度限流插件级实服验证 / 📄 其余四级与熔断/重试样例 |
+| 13 | 真实 Nacos 3.x / Higress 集群端到端联调 | Nacos 3.2.4 + MySQL 8 本地实服（注册/查找/列表/发现/重注册/注销全链路）；Nacos 3.2.4 双副本 `MODE=cluster` + MySQL 8 + JRaft 端口偏移已实服联调（双节点 `/v3/admin/ai/mcp` 读到同一 MCP 目录）；Higress 2.2.8 all-in-one 实服 McpBridge CRD + OpenAPI→MCP 工具转换 + SSE/Redis 会话 + Agent 工具调用 + key-auth 认证 + 限流/HITL 插件全链路通过（见下方证据与 `deploy/higress/verify/`） | ✅ 实服全链路验证（Nacos 双副本 AP 目录一致性；JRaft 写入通道见已知限制） |
 
 ## 验证证据
 
@@ -44,10 +44,26 @@
 - 镜像存储：Docker Desktop 数据盘在 F 盘（`settings-store.json` 中 `DataFolder=F:\DockerData`，`F:\DockerData\wsl\disk\docker_data.vhdx` 约 30.9GB）；C 盘 `%LOCALAPPDATA%\Docker\wsl\main\ext4.vhdx` 仅 0.16GB 壳文件，后续拉取自动进 F 盘。
 - 三表一致性：`PortIdentifierConsistencyTest`、`PortImplementationCatalogTest`、`ContractVerificationCatalogTest`（全量 `mvn test` 时一并通过）。
 - SPI 纯度：无 `com.alibaba.nacos:*` 依赖（ADR-0006 Enforcer）。
+- **Higress 2.2.8 限流插件级突发压测（2026-12-26，`RATE_LIMIT_429_OK`，资产 `deploy/higress/verify/key-rate-limit-wasmplugin.json` + `verify-rate-limit.py`）**：
+  - 插件：`mcp-key-rate-limit.internal`（`extensions.higress.io/v1alpha1` `WasmPlugin`，`url=http://localhost:8002/plugins/key-rate-limit/2.0.1/plugin.wasm`，`phase=AUTHN`、`priority=320`、`failStrategy=FAIL_OPEN`），`defaultConfig.limit_by_header=x-api-key`、`limit_keys=[{key: demo-secret-key, query_per_second: 3}]`；令牌桶每 500ms 补充（`proxy_set_tick_period_milliseconds(500)`）。
+  - 场景：先建立真实 MCP SSE 会话，再由 6 线程并发发 12 个 `tools/list` JSON-RPC POST（带 `x-api-key: demo-secret-key`）；为隔离 HITL 拒绝，把审批服务切到 `mode=allow`（事后恢复 `mode=token`）。
+  - 实测：`BURST {200: 3, 429: 9} elapsed=0.047s`（3 QPS 桶容量与突发拒绝数一致）；响应体 `rate_limited`；网关访问日志 `response_code=429`、`response_code_details=via_wasm::higress-system.mcp-key-rate-limit.internal::Too_many_requests`。
+- **Higress 2.2.8 HITL 审批回调插件级实服验证（2026-12-26，资产 `deploy/higress/verify/hitl-approval-service.py` + `probe-hitl.py` + `probe-approval-contract.py`）**：
+  - 插件：`hitl-ext-auth.internal`（`ext-auth` WasmPlugin 2.0.5，`phase=AUTHN`、`priority=350`、`failStrategy=FAIL_OPEN`、`endpoint_mode=forward_auth` → `approval-service.static:18083/api/v1/approvals/check`，`headers_to_add.x-mcp-tool=cancel_order`、`allowed_headers=[x-approval-token]`）；审批服务按 `X-Forwarded-Uri`、`X-Mcp-Tool`、`X-Approval-Token` 判定高风险 `cancel_order`。
+  - 审批契约隔离探针（`/tmp/probe-approval-contract.py`，独立端口 18084）：`mode=deny` → `403 {"allowed": false, "decision": "deny"}` + `X-HITL-Reason: approval_denied`；`mode=token` 无令牌 → `403` + `X-HITL-Reason: approval_required`；带 `x-approval-token: demo-approved-token` → `200 {"allowed": true, "decision": "allow"}`。
+  - 端到端 MCP 探针（`mode=token`）：不带审批令牌时 `initialize`/`tools/list`/`query_order`/`cancel_order` 均被 `ext-auth` 拒绝为 `403 {"allowed": false, "decision": "deny"}`，网关日志 `response_code_details=via_wasm::higress-system.hitl-ext-auth.internal::ext-auth.unauthorized`；带 `x-approval-token: demo-approved-token` 时同一会话 `initialize 200`、`tools/list 200`、`query_order 200`、`cancel_order 200`（200 到达后端并返回业务参数校验响应），网关日志 `response_code=200`、`upstream_host=127.0.0.1:18082`、`response_code_details=via_upstream`。
+  - **边界事实**：`ext-auth` 的 `match_list` 目前按路径前缀匹配整个 `/mcp-servers/order-service` POST，且 `headers_to_add` 固定注入 `x-mcp-tool=cancel_order`，所以 `mode=token` 下未带令牌会连 `initialize`/`tools/list`/`query_order` 一并拒绝；要真正只拦截高风险工具，需要按 `X-Mcp-Tool` 解析出真实工具名后再分流（见 `known-limitations.md` 第九节）。
+- **Nacos 3.2.4 多副本集群模式与端口偏移实测（2026-12-26/27）**：
+  - 反编译 `nacos-core-3.2.4.jar` 中 `BaseRpcServer` / `GrpcSdkServer` / `GrpcClusterServer` / `MemberUtil` 得到端口公式：主 HTTP `nacos.server.main.port`（默认 8848）、SDK gRPC `+1000`（9848）、集群 gRPC `+1001`（9849）、JRaft `calculateRaftPort(member)=member.getPort()-1000`（7848）。
+  - **同一宿主机单 IP 多进程冲突**：在 `192.168.10.11` 上以 `8848`/`8849`/`8850` 启动 3 个进程时，节点 1 占用 `9849`（集群 gRPC），节点 2 计算 `8849+1000=9849` 同样绑定 `0.0.0.0:9849`，实测 `java.net.BindException: Address already in use: bind`。单机多实例必须让主端口按 ≥2 步进（如 `8848`/`8850`/`8852`）并显式指定 `?raft_port=...`，或使用容器网络命名空间隔离（Docker `nacos32-net`）。
+  - 容器化 2 副本（`nacos32-cluster-1`/`2`，`MODE=cluster`、`PREFER_HOST_MODE=hostname`、`SPRING_DATASOURCE_PLATFORM=mysql` 指向 `nacos-mysql:nacos32fresh`，宿主 `18848`/`18849`）启动后 Tomcat 8848 与 `/v3/admin/ai/mcp?mcpName=order-service` 在**两个节点均返回 `code=0` 且 `toolSpec.tools=[query_order, cancel_order]`**（MySQL 共享目录数据读一致）。
+  - **JRaft 写入通道未达成**：`cluster.conf` 自动追加容器短主机名（`41ec79e48f07:8848`、`3eba10775a56:8848`）与 `NACOS_SERVERS` 的 hostname 条目并存，导致 `alipay-jraft.log` 报 `Peer id not found` / `PreVote ... ENOENT`、`protocol-raft.log` 报 `Fail to get leader of group ...`，且三副本并发在 7.87GB 宿主机上导致 Docker 引擎 500 / OOM 重启。因此当前仅能声明「集群模式启动 + MySQL 共享目录 AP 读一致」已实测，**JRaft 选主与 CP 写入未通过**（复现条件与修复方向见 `known-limitations.md` 第九节）。
 
 ## 未完成项（checklist，逐项跟踪）
 
 - [x] 在真实 Nacos 3.2.4 环境联调管理面 OpenAPI 报文（信封、字段名、错误码：409/`20005`、404/`50000`），差异已回写 `HttpMcpRegistryAdapter` 与契约测试桩。
 - [x] 在目标 Higress 2.2.8 版本核对 McpBridge CRD 字段（2026-12-25 首验、2026-12-26 重启后复验：`networking.higress.io/v1`、`spec.registries[].type/name/domain/port`，创建 201/回读 200/列表/删除 200/删后 404 通过）；同步实查流控与鉴权落地形态（`extensions.higress.io/v1alpha1` `WasmPlugin` + 46 类内置插件，无独立限流/熔断 CRD）。注：`deploy/higress/mcp-bridge.yaml` 仍是平台侧映射样例、非可直接 apply 的 CR（REST→MCP 工具生成走 Higress 控制台的 OpenAPI 转换），插件级生效压测未做。
 - [x] 存量 REST 服务真实接入演练（桥接→目录登记→Agent 调用）：2026-12-26 完成，`minimal-order-service.py` 零改造经 OpenAPI 3.0.3 → Higress 2.2.8 `mcp-server` WasmPlugin + Redis 会话 → Nacos 3.2.4 目录登记 → `initialize`/`tools/list`/`tools/call`（`query_order` PAID 99.00、`cancel_order` CANCELLED）全链路通过（`FULL_CHAIN_OK`，资产见 `deploy/higress/verify/`）；`key-auth`、`request-block` 插件级拒绝生效已实服验证。
-- [ ] 五级流控（租户/Agent/用户/服务/工具限流 + 熔断 + 重试幂等键）与 HITL（高风险工具人工确认）在真实 Higress 上的插件级生效压测：需补齐对应 WasmPlugin（`ai-token-ratelimit`/`ai-quota`/`ext-auth`/`opa`）与审批回调配置，详见 `known-limitations.md` 第九节。
+- [x] 五级流控中的按 key 限流（服务/租户维度）与 HITL（高风险工具人工确认）在真实 Higress 上的插件级生效压测：2026-12-26 实测 `key-rate-limit` 2.0.1 3 QPS 12 并发 `200:3 / 429:9`（`RATE_LIMIT_429_OK`，日志 `Too_many_requests`），`ext-auth` 2.0.5 + `hitl-approval-service.py` 对无令牌请求拒绝 403（`ext-auth.unauthorized`）、带 `x-approval-token: demo-approved-token` 放行 200（`via_upstream`）；资产与边界见 `deploy/higress/verify/` 与 `known-limitations.md` 第九节。其余四级流控（Agent/用户/工具细粒度）、熔断、重试幂等键仍为 📄 样例，未做插件级压测。
+- [ ] Nacos 3.2.4 JRaft 选主与 CP 写入在多副本集群下通过：双副本 `MODE=cluster` + MySQL 8 已启动并在两个节点读到一致 MCP 目录，但 `cluster.conf` 混入容器短主机名导致 `Peer id not found` / `Fail to get leader`；三副本在 7.87GB 宿主机上触发 Docker OOM 重启。需给每节点固定 hostname 与 `NACOS_MEMBER_LIST`/`cluster.conf` 一致、并预留内存后复验（见 `known-limitations.md` 第九节）。
+

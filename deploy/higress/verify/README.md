@@ -1,4 +1,4 @@
-# 存量 REST → Higress MCP → Nacos 3.2.4 全链路实服验证
+# 存量 REST → Higress MCP → Nacos 3.2.4 全链路与治理插件实服验证
 
 本目录保存 2026-12-26 在本地真实容器环境跑通的**存量 REST 服务零改造接入 AI** 全链路验证资产。
 
@@ -11,6 +11,8 @@
 | Higress 2.2.8 | `higress-verify`（`all-in-one:2.2.8`，宿主 `18080`/`18001`/`18443`） | `McpBridge` + `Ingress` + `mcp-server` WasmPlugin 2.0.3 + `golang-filter-mcp-session` |
 | Redis 会话存储 | `mcp-verify-redis`（`redis:7-alpine`，`172.17.0.3:6379`） | `higress-config` ConfigMap `mcpServer.redis.address`；实测生成 `mcp-server-session:v1:...` 键 |
 | 认证插件 | `key-auth.internal`（`key-auth` WasmPlugin 2.0.0） | `keys=[x-api-key]` + `credentials=[demo-secret-key]` + `global_auth=true`，全网关生效 |
+| 限流插件 | `mcp-key-rate-limit.internal`（`key-rate-limit` WasmPlugin 2.0.1） | `limit_by_header=x-api-key`、`query_per_second=3`；12 并发突发 `200:3 / 429:9` |
+| HITL 审批插件 | `hitl-ext-auth.internal`（`ext-auth` WasmPlugin 2.0.5） | `forward_auth` → `approval-service.static:18083/api/v1/approvals/check`，403 拒绝 / 带令牌 200 放行 |
 | Nacos 3.2.4 控制面 | `192.168.10.11:8848/nacos/v3/admin/ai/mcp` | 登记 `order-service` 1.0.0、`query_order`/`cancel_order` 工具与 SSE 端点 |
 
 ## 一键复跑
@@ -39,6 +41,34 @@ FULL_CHAIN_OK
 ```
 
 带 `x-api-key: demo-secret-key` 才可通过；不带 / 错误 key 时网关返回 401（实测）。
+
+## 限流与 HITL 插件复跑
+
+在 `higress-verify` 容器内：
+
+```bash
+python3 minimal-order-service.py &                  # 若未运行
+python3 hitl-approval-service.py &                   # 审批回调，默认 18083；可选端口参数如 18084
+cp key-rate-limit-wasmplugin.json /tmp/rl.json
+python3 - <<'PY'                                     # 安装限流插件（apiserver 仅接受 JSON）
+import ssl, urllib.request
+body = open('/tmp/rl.json', 'rb').read()
+req = urllib.request.Request(
+    'https://127.0.0.1:18443/apis/extensions.higress.io/v1alpha1/namespaces/higress-system/wasmplugins',
+    data=body, method='POST', headers={'Content-Type': 'application/json'})
+print(urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=8).status)
+PY
+python3 probe-hitl.py                                # mode=token：无令牌 403、带令牌 200
+curl -s 'http://127.0.0.1:18083/admin/mode?mode=allow'
+python3 verify-rate-limit.py                         # 12 并发 3 QPS：200:3 / 429:9
+curl -s 'http://127.0.0.1:18083/admin/mode?mode=token'
+python3 hitl-approval-service.py 18084 &             # 独立端口跑审批契约探针
+python3 probe-approval-contract.py
+```
+
+预期：`probe-hitl.py` 无令牌 `403 {"allowed": false, "decision": "deny"}`，带 `x-approval-token: demo-approved-token` `200`；`verify-rate-limit.py` 输出 `BURST {200: 3, 429: 9}` 与 `RATE_LIMIT_429_OK`；`probe-approval-contract.py` 在 `deny`/`token`/`allow` 三模式下分别返回 403/403/200。
+
+网关日志佐证：`via_wasm::higress-system.mcp-key-rate-limit.internal::Too_many_requests`（429）与 `via_wasm::higress-system.hitl-ext-auth.internal::ext-auth.unauthorized`（403）。
 
 ## 实服关键事实（与平台部署样例的差异）
 

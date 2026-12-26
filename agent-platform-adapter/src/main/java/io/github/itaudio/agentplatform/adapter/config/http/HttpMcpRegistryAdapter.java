@@ -59,8 +59,11 @@ public final class HttpMcpRegistryAdapter implements McpRegistryPort {
     /** 端口标识。 */
     public static final String PORT_ID = McpRegistryPort.PORT_ID;
 
-    /** 默认请求超时。 */
-    public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(5);
+    /**
+     * 默认请求超时；Nacos 3.2.4 管理面在首次写入或鉴权初始化时偶发数秒级延迟
+     * （本地实服注销实测 2.8s，5s 默认值在冷启动窗口出现过 HttpTimeoutException）。
+     */
+    public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(15);
 
     /** Nacos AI 资源命名空间（固定 public；平台 namespace 字段另作工具前缀，存入 extensions）。 */
     private static final String NACOS_NAMESPACE_ID = "public";

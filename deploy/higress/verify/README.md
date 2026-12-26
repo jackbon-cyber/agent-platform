@@ -1,0 +1,49 @@
+# 存量 REST → Higress MCP → Nacos 3.2.4 全链路实服验证
+
+本目录保存 2026-12-26 在本地真实容器环境跑通的**存量 REST 服务零改造接入 AI** 全链路验证资产。
+
+## 环境拓扑（实服）
+
+| 组件 | 实例 / 地址 | 说明 |
+|---|---|---|
+| 存量 REST 后端 | `minimal-order-service.py`，`higress-verify` 容器内 `172.17.0.2:18082` | 零 MCP 感知的最小订单服务：`GET /openapi.json`、`GET /api/orders/{orderId}`、`POST /api/orders/{orderId}/cancel` |
+| OpenAPI 3.0.3 | `order-openapi.json` | 官方转换器 `/app/tools/mcp/openapiToMcpserver.sh` 输出 `mcp-server-generated.yaml` |
+| Higress 2.2.8 | `higress-verify`（`all-in-one:2.2.8`，宿主 `18080`/`18001`/`18443`） | `McpBridge` + `Ingress` + `mcp-server` WasmPlugin 2.0.3 + `golang-filter-mcp-session` |
+| Redis 会话存储 | `mcp-verify-redis`（`redis:7-alpine`，`172.17.0.3:6379`） | `higress-config` ConfigMap `mcpServer.redis.address`；实测生成 `mcp-server-session:v1:...` 键 |
+| 认证插件 | `key-auth.internal`（`key-auth` WasmPlugin 2.0.0） | `keys=[x-api-key]` + `credentials=[demo-secret-key]` + `global_auth=true`，全网关生效 |
+| Nacos 3.2.4 控制面 | `192.168.10.11:8848/nacos/v3/admin/ai/mcp` | 登记 `order-service` 1.0.0、`query_order`/`cancel_order` 工具与 SSE 端点 |
+
+## 一键复跑
+
+在 `higress-verify` 容器内执行：
+
+```bash
+python3 minimal-order-service.py &      # 若未运行
+docker cp deploy/higress/verify/full-chain-verify.py higress-verify:/tmp/full-chain-verify2.py
+docker exec higress-verify python3 /tmp/full-chain-verify2.py
+```
+
+预期输出含：
+
+```
+ENDPOINT /mcp-servers/order-service?sessionId=...
+RPC initialize 200
+RPC notifications/initialized 202
+RPC tools/list 200
+RPC tools/call 200  (query_order -> PAID 99.00)
+RPC tools/call 200  (cancel_order -> CANCELLED)
+NACOS_DETAIL ['query_order', 'cancel_order'] http://127.0.0.1:18080/mcp-servers/order-service/sse
+NACOS_LIST total= 1
+NACOS_INSTANCES [('127.0.0.1', 18080)]
+FULL_CHAIN_OK
+```
+
+带 `x-api-key: demo-secret-key` 才可通过；不带 / 错误 key 时网关返回 401（实测）。
+
+## 实服关键事实（与平台部署样例的差异）
+
+- `McpBridge`（`networking.higress.io/v1`）真实字段为 `spec.registries[]`，静态注册项 `domain` 需含端口、`port` 为 Envoy cluster 端口；Ingress 注解 `higress.io/destination: order-service.static:80` 必须与该 cluster 端口一致，否则上游 503。
+- `mcp-server` WasmPlugin 的 `matchRules[].config.tools[]` 由 `openapiToMcpserver.sh` 生成；`requestTemplate.url` 为后端绝对地址，工具调用由 Envoy cluster `outbound|80||order-service.static` 转发到 `172.17.0.2:18082`。
+- `golang-filter-mcp-session` 依赖 `higress-config` 中 `mcpServer.redis`；SSE GET 建会话、POST RPC 走 SSE 数据通道回传，Redis 中存在 `mcp-server-session:v1:...` 键。
+- `key-auth` 2.0.0 必须同时配置 `keys`（header 名）与 `credentials`/`consumers`，仅配置 `consumers` 会触发 `at least one key has to be configured for a rule` 导致插件加载失败。
+- `request-block` 的 `block_urls` 对 `/debug/config_dump` 等普通 GET 生效（403），但不拦截 `golang-filter-mcp-session` 接管的 `/mcp-servers/.../sse` 长连接；`mcp-server` 插件本身在 `AUTHN` 阶段先于 `key-auth`（priority 100 < 310）处理 MCP 请求。

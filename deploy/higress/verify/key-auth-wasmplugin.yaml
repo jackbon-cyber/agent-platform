@@ -1,0 +1,20 @@
+apiVersion: extensions.higress.io/v1alpha1
+kind: WasmPlugin
+metadata:
+  name: key-auth.internal
+  namespace: higress-system
+spec:
+  url: http://localhost:8002/plugins/key-auth/2.0.0/plugin.wasm
+  phase: AUTHN
+  priority: 310
+  failStrategy: FAIL_OPEN
+  # Real Higress 2.2.8 key-auth schema: keys (header names) + credentials
+  # (or consumers) must be supplied together; missing keys fails plugin parsing.
+  defaultConfigDisable: false
+  defaultConfig:
+    in_header: true
+    keys:
+      - x-api-key
+    credentials:
+      - demo-secret-key
+    global_auth: true

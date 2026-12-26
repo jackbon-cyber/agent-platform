@@ -1,0 +1,54 @@
+apiVersion: extensions.higress.io/v1alpha1
+kind: WasmPlugin
+metadata:
+  name: mcp-server-order-service.internal
+  namespace: higress-system
+  labels:
+    higress.io/internal: "true"
+    higress.io/resource-definer: "higress"
+    higress.io/wasm-plugin-built-in: "true"
+    higress.io/wasm-plugin-category: "ai"
+    higress.io/wasm-plugin-name: "mcp-server"
+    higress.io/wasm-plugin-version: "2.0.3"
+spec:
+  url: http://localhost:8002/plugins/mcp-server/2.0.3/plugin.wasm
+  phase: AUTHN
+  priority: 100
+  failStrategy: FAIL_OPEN
+  defaultConfig: {}
+  matchRules:
+    - ingress:
+        - mcp-server-order-service.internal
+      config:
+        server:
+          name: order-service
+        tools:
+          - name: cancel_order
+            description: Cancel an order (high risk)
+            args:
+              - name: orderId
+                description: ""
+                type: string
+                required: true
+                position: path
+              - name: reason
+                description: ""
+                type: string
+                required: true
+                position: body
+            requestTemplate:
+              method: POST
+              url: http://172.17.0.2:18082/api/orders/{orderId}/cancel
+            responseTemplate: {}
+          - name: query_order
+            description: Query an order by id
+            args:
+              - name: orderId
+                description: ""
+                type: string
+                required: true
+                position: path
+            requestTemplate:
+              method: GET
+              url: http://172.17.0.2:18082/api/orders/{orderId}
+            responseTemplate: {}

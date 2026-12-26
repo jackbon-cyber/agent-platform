@@ -1,0 +1,159 @@
+# Higress (data plane) deployment sample.
+# Corresponds to article: Higress MCP exposure, REST-to-MCP translation,
+# consumer authN, 8-dimension security, 5-level traffic governance.
+#
+# This is a deployment SAMPLE, not a Higress Helm/CRD source of truth.
+# Before applying, verify CRD fields against the target Higress version.
+# The platform (agent-platform) does not implement the gateway itself;
+# it only registers the resulting MCP server/tool catalog in Nacos
+# via config.mcp-registry (HttpMcpRegistryAdapter).
+
+# ---------------------------------------------------------------------------
+# 1) REST -> MCP translation (McpBridge): legacy REST APIs become MCP tools
+#    without changing legacy service code ("不改一行代码" path).
+# ---------------------------------------------------------------------------
+mcpBridge:
+  name: "legacy-rest-to-mcp"
+  # Upstream legacy REST service discovered via Nacos service registry
+  # (config.registry / AiRegistryPort), NOT the MCP catalog port.
+  upstream:
+    serviceName: "order-service"
+    basePath: "/api/orders"
+  tools:
+    - name: "query_order"
+      description: "Query an order by id"
+      method: "GET"
+      path: "/api/orders/{orderId}"
+      parameters:            # JSON Schema — must satisfy McpRegistryPort contract
+        type: "object"
+        properties:
+          orderId:
+            type: "string"
+        required: ["orderId"]
+      responseMapping:
+        passthrough: true
+    - name: "cancel_order"
+      description: "Cancel an order (high risk, HITL-gated)"
+      method: "POST"
+      path: "/api/orders/{orderId}/cancel"
+      parameters:
+        type: "object"
+        properties:
+          orderId:
+            type: "string"
+          reason:
+            type: "string"
+        required: ["orderId"]
+      responseMapping:
+        passthrough: true
+
+# ---------------------------------------------------------------------------
+# 2) Dual-path routing: same capability reachable via MCP path and legacy
+#    REST path; domain split keeps Agent traffic off human-facing routes.
+# ---------------------------------------------------------------------------
+routing:
+  domains:
+    mcp:
+      host: "higress.example.com"
+      pathPrefix: "/mcp/"
+      protocol: "MCP (Streamable HTTP)"
+    legacyRest:
+      host: "api.example.com"
+      pathPrefix: "/api/"
+      protocol: "REST"
+  rules:
+    - match: { host: "higress.example.com", pathPrefix: "/mcp/order-service" }
+      destination: { service: "order-service", bridge: "legacy-rest-to-mcp" }
+      notes: "Agent-facing only; requires consumer authN + tool policy (see below)."
+
+# ---------------------------------------------------------------------------
+# 3) Five-level traffic governance: tenant / agent / user / server / tool
+#    rate limiting + circuit breaker + retry with idempotency key.
+#    (Dimension values are samples; tune per SLA, never copy blindly.)
+# ---------------------------------------------------------------------------
+trafficGovernance:
+  rateLimit:
+    - scope: "tenant"
+      limit: 600
+      windowSeconds: 60
+    - scope: "agent"
+      limit: 120
+      windowSeconds: 60
+    - scope: "user"
+      limit: 60
+      windowSeconds: 60
+    - scope: "server"
+      limit: 300
+      windowSeconds: 60
+    - scope: "tool"          # per-tool, e.g. cancel_order stricter than query_order
+      tool: "query_order"
+      limit: 100
+      windowSeconds: 60
+    - scope: "tool"
+      tool: "cancel_order"
+      limit: 10
+      windowSeconds: 60
+  circuitBreaker:
+    failureThreshold: 5
+    windowSeconds: 30
+    halfOpenAfterSeconds: 15
+  retry:
+    maxAttempts: 2
+    backoff: "exponential"
+    # Retries MUST carry a stable Idempotency-Key (platform ToolCallRecord
+    # idempotencyKey) so a retried tool call does not double-apply side effects.
+    idempotencyKeyHeader: "Idempotency-Key"
+
+# ---------------------------------------------------------------------------
+# 4) Eight-dimension security (article §security):
+#    1 three-identity separation (consumer / agent / tool)
+#    2 RBAC + ABAC tool authorization
+#    3 multi-tenancy isolation
+#    4 credential manager (no plaintext secrets in route config)
+#    5 anti-SSRF (egress allowlist for tool backends)
+#    6 data redaction (request/response masking)
+#    7 L1-L5 execution gating with HITL (levels below)
+#    8 prompt-injection / tool-poisoning defense (ThreatScannerPort upstream check)
+# ---------------------------------------------------------------------------
+security:
+  identities:
+    separation: true         # consumer != agent != tool-invocation identity
+  authorization:
+    defaultPolicy: "DENY"    # fail-close: unconfigured tool is not allowed
+    rbac:
+      roles:
+        - { name: "agent-operator", allowedTools: ["query_order"] }
+        - { name: "agent-approver", allowedTools: ["query_order", "cancel_order"] }
+    abac:
+      # attributes: tenantId, riskLevel, environment; e.g. cancel only in prod-tenant
+      rules:
+        - effect: "ALLOW"
+          tool: "cancel_order"
+          when: "tenantId == 'order-tenant' && environment == 'prod'"
+  multiTenancy:
+    isolateBy: "tenantId-header"
+    crossTenantAccess: "DENY"
+  credentials:
+    source: "external-secret-manager"   # never inline plaintext in this file
+    rotateDays: 90
+  ssrf:
+    egressAllowlist:
+      - "order-service.internal"
+    blockPrivateMetadataEndpoint: true  # 169.254.169.254 etc.
+  redaction:
+    requestFields: ["password", "token", "idCard"]
+    responseFields: ["password", "token"]
+    replacement: "***"
+  executionGating:           # L1-L5, mirrors platform permission policies
+    L1: "ALLOW"              # read-only, low risk
+    L2: "ALLOW_WITH_AUDIT"
+    L3: "REQUIRE_APPROVAL"   # HITL before execution
+    L4: "REQUIRE_APPROVAL_DUAL"
+    L5: "DENY"
+    toolLevels:
+      query_order: "L2"
+      cancel_order: "L3"
+  threatDefense:
+    promptInjectionScan: "required"      # via security.threat port upstream
+    toolDescriptionPoisoningCheck: "required"  # re-validate tool schema on register
+    failClose: true

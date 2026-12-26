@@ -4,7 +4,9 @@ import io.github.itaudio.agentplatform.adapter.audit.file.FileAuditSinkAdapter;
 import io.github.itaudio.agentplatform.adapter.audit.local.LocalAuditSinkAdapter;
 import io.github.itaudio.agentplatform.adapter.config.file.FileConfigAdapter;
 import io.github.itaudio.agentplatform.adapter.config.http.HttpConfigSourceAdapter;
+import io.github.itaudio.agentplatform.adapter.config.http.HttpMcpRegistryAdapter;
 import io.github.itaudio.agentplatform.adapter.config.http.HttpRegistryAdapter;
+import io.github.itaudio.agentplatform.adapter.config.local.LocalMcpRegistryAdapter;
 import io.github.itaudio.agentplatform.adapter.config.local.LocalRegistryAdapter;
 import io.github.itaudio.agentplatform.adapter.eval.file.FileEvalDatasetAdapter;
 import io.github.itaudio.agentplatform.adapter.eval.http.HttpEvalJudgeAdapter;
@@ -37,6 +39,10 @@ import io.github.itaudio.agentplatform.adapter.metrics.local.LocalMetricsSourceA
 import io.github.itaudio.agentplatform.adapter.mindstate.intent.FallbackIntentReasoningAdapter;
 import io.github.itaudio.agentplatform.adapter.mindstate.intent.LlmIntentReasoningAdapter;
 import io.github.itaudio.agentplatform.adapter.mindstate.local.InMemoryMindStateAdapter;
+import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutionUnitAdapter;
+import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutionStore;
+import io.github.itaudio.agentplatform.adapter.execution.postgres.PgExecutionStore;
+import io.github.itaudio.agentplatform.adapter.execution.postgres.PostgresExecutionUnitAdapter;
 import io.github.itaudio.agentplatform.adapter.mindstate.local.InMemoryProvenanceAdapter;
 import io.github.itaudio.agentplatform.adapter.mindstate.pgvector.PgVectorMindStateAdapter;
 import io.github.itaudio.agentplatform.adapter.mindstate.pgvector.PgVectorProvenanceAdapter;
@@ -57,6 +63,7 @@ import io.github.itaudio.agentplatform.spi.model.ModelProviderPort;
 import io.github.itaudio.agentplatform.spi.port.PortImplementationDescriptor;
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -179,7 +186,7 @@ public final class PortImplementationCatalog {
      * @return 实现描述清单
      */
     public static List<PortImplementationDescriptor> descriptors() {
-        List<PortImplementationDescriptor> descriptors = new ArrayList<>(36);
+        List<PortImplementationDescriptor> descriptors = new ArrayList<>(38);
         descriptors.add(normal(HttpModelProvider.IMPLEMENTATION_ID, HttpModelProvider.PORT_ID, 10));
         descriptors.add(degraded(FixedResponseModelProvider.IMPLEMENTATION_ID,
                 FixedResponseModelProvider.PORT_ID, 900));
@@ -212,6 +219,8 @@ public final class PortImplementationCatalog {
         descriptors.add(degraded(FileConfigAdapter.IMPLEMENTATION_ID, FileConfigAdapter.PORT_ID, 900));
         descriptors.add(normal(HttpRegistryAdapter.IMPLEMENTATION_ID, HttpRegistryAdapter.PORT_ID, 10));
         descriptors.add(degraded(LocalRegistryAdapter.IMPLEMENTATION_ID, LocalRegistryAdapter.PORT_ID, 900));
+        descriptors.add(normal(HttpMcpRegistryAdapter.IMPLEMENTATION_ID, HttpMcpRegistryAdapter.PORT_ID, 10));
+        descriptors.add(degraded(LocalMcpRegistryAdapter.IMPLEMENTATION_ID, LocalMcpRegistryAdapter.PORT_ID, 900));
         descriptors.add(normal(FileAuditSinkAdapter.IMPLEMENTATION_ID, FileAuditSinkAdapter.PORT_ID, 10));
         descriptors.add(degraded(LocalAuditSinkAdapter.IMPLEMENTATION_ID, LocalAuditSinkAdapter.PORT_ID, 900));
         descriptors.add(normal(FileEvalDatasetAdapter.IMPLEMENTATION_ID,
@@ -249,6 +258,11 @@ public final class PortImplementationCatalog {
                 PgVectorMindStateAdapter.PORT_ID, 10));
         descriptors.add(degraded(InMemoryMindStateAdapter.IMPLEMENTATION_ID,
                 InMemoryMindStateAdapter.PORT_ID, 900));
+        // 执行单元 —— 生产实现走 PostgreSQL 执行事实表；内存态是降级实现（不跨进程存活）。
+        descriptors.add(normal(PostgresExecutionUnitAdapter.IMPLEMENTATION_ID,
+                PostgresExecutionUnitAdapter.PORT_ID, 10));
+        descriptors.add(degraded(InMemoryExecutionUnitAdapter.IMPLEMENTATION_ID,
+                InMemoryExecutionUnitAdapter.PORT_ID, 900));
         // 溯源 —— 与心智状态共用同一套存储，因此两侧的实现形态必须成对存在。
         descriptors.add(normal(PgVectorProvenanceAdapter.IMPLEMENTATION_ID,
                 PgVectorProvenanceAdapter.PORT_ID, 10));
@@ -335,6 +349,10 @@ public final class PortImplementationCatalog {
         factories.put(HttpRegistryAdapter.IMPLEMENTATION_ID,
                 parameters -> new HttpRegistryAdapter(required(parameters, PARAM_BASE_URI)));
         factories.put(LocalRegistryAdapter.IMPLEMENTATION_ID, parameters -> new LocalRegistryAdapter());
+        factories.put(HttpMcpRegistryAdapter.IMPLEMENTATION_ID,
+                parameters -> new HttpMcpRegistryAdapter(required(parameters, PARAM_BASE_URI)));
+        factories.put(LocalMcpRegistryAdapter.IMPLEMENTATION_ID,
+                parameters -> new LocalMcpRegistryAdapter());
         factories.put(FileAuditSinkAdapter.IMPLEMENTATION_ID,
                 parameters -> new FileAuditSinkAdapter(
                         requiredPath(parameters, PARAM_FILE),
@@ -383,6 +401,18 @@ public final class PortImplementationCatalog {
                         provenanceConnectionProvider(parameters)));
         factories.put(InMemoryProvenanceAdapter.IMPLEMENTATION_ID,
                 parameters -> new InMemoryProvenanceAdapter());
+        // 执行单元 —— 生产实现走 PostgreSQL 执行事实表；内存态是降级实现。
+        // 租户过滤从作用域解析器取得：与既有记忆类实现同一口径，
+        // 调用方没有传入租户的机会。
+        factories.put(PostgresExecutionUnitAdapter.IMPLEMENTATION_ID,
+                parameters -> new PostgresExecutionUnitAdapter(new PgExecutionStore(
+                        executionConnectionProvider(parameters),
+                        () -> scopeResolver.currentScope().tenantId(),
+                        Clock.systemUTC())));
+        factories.put(InMemoryExecutionUnitAdapter.IMPLEMENTATION_ID,
+                parameters -> new InMemoryExecutionUnitAdapter(
+                        new InMemoryExecutionStore(
+                                scopeResolver.currentScope().tenantId())));
         factories.put(LlmIntentReasoningAdapter.IMPLEMENTATION_ID,
                 parameters -> new LlmIntentReasoningAdapter(
                         () -> modelProviderOf(parameters),
@@ -412,10 +442,12 @@ public final class PortImplementationCatalog {
         required.put(ChromaRetrieverAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
         required.put(HttpRetrievalAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
         required.put(PgVectorSemanticMemoryAdapter.IMPLEMENTATION_ID, List.of(PARAM_JDBC_URL));
+        required.put(PostgresExecutionUnitAdapter.IMPLEMENTATION_ID, List.of(PARAM_JDBC_URL));
         required.put(Mem0SemanticMemoryAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
         required.put(HttpConfigSourceAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
         required.put(FileConfigAdapter.IMPLEMENTATION_ID, List.of(PARAM_FILE));
         required.put(HttpRegistryAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
+        required.put(HttpMcpRegistryAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
         required.put(FileAuditSinkAdapter.IMPLEMENTATION_ID, List.of(PARAM_FILE, PARAM_ARCHIVE_FILE));
         required.put(FileEvalDatasetAdapter.IMPLEMENTATION_ID, List.of(PARAM_DIRECTORY));
         required.put(HttpEvalJudgeAdapter.IMPLEMENTATION_ID, List.of(PARAM_BASE_URI));
@@ -634,6 +666,26 @@ public final class PortImplementationCatalog {
      * @throws IllegalStateException 连接串缺失时抛出
      */
     private static PgVectorMindStateAdapter.ConnectionProvider mindStateConnectionProvider(
+            Map<String, String> parameters) {
+        String url = required(parameters, PARAM_JDBC_URL);
+        String username = parameters.getOrDefault(PARAM_JDBC_USERNAME, "");
+        String password = parameters.getOrDefault(PARAM_JDBC_PASSWORD, "");
+        return () -> java.sql.DriverManager.getConnection(url, username, password);
+    }
+
+    /**
+     * 构造执行单元用的连接提供者。
+     *
+     * <p><b>为什么单独一个方法而不是复用心智状态的</b>：
+     * 执行事实与心智状态是两个限界上下文，它们的存储可以部署在不同的库上
+     * （心智状态需要 pgvector，执行事实只需要普通 PostgreSQL）。
+     * 共用一个连接串会把「它们可以分开」这件事在结构上抹掉。
+     *
+     * @param parameters 部署参数
+     * @return 连接提供者
+     * @throws IllegalStateException 连接串缺失时抛出
+     */
+    private static PgVectorLongTermStore.ConnectionProvider executionConnectionProvider(
             Map<String, String> parameters) {
         String url = required(parameters, PARAM_JDBC_URL);
         String username = parameters.getOrDefault(PARAM_JDBC_USERNAME, "");

@@ -246,6 +246,10 @@ class ContractVerificationCatalogTest {
                         .IMPLEMENTATION_ID,
                 io.github.itaudio.agentplatform.adapter.config.local.LocalRegistryAdapter
                         .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.config.http.HttpMcpRegistryAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.config.local.LocalMcpRegistryAdapter
+                        .IMPLEMENTATION_ID,
                 io.github.itaudio.agentplatform.adapter.audit.file.FileAuditSinkAdapter
                         .IMPLEMENTATION_ID,
                 io.github.itaudio.agentplatform.adapter.audit.local.LocalAuditSinkAdapter
@@ -277,6 +281,10 @@ class ContractVerificationCatalogTest {
                 io.github.itaudio.agentplatform.adapter.mindstate.intent.LlmIntentReasoningAdapter
                         .IMPLEMENTATION_ID,
                 io.github.itaudio.agentplatform.adapter.mindstate.intent.FallbackIntentReasoningAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutionUnitAdapter
+                        .IMPLEMENTATION_ID,
+                io.github.itaudio.agentplatform.adapter.execution.postgres.PostgresExecutionUnitAdapter
                         .IMPLEMENTATION_ID);
 
         List<String> uncovered = new java.util.ArrayList<>();

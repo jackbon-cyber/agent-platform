@@ -5,7 +5,22 @@ import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiring;
 import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiringOptions;
 import io.github.itaudio.agentplatform.core.capability.port.CapabilitySideTargets;
 import io.github.itaudio.agentplatform.core.registry.DefaultCapabilityRegistry;
+import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryApprovalStore;
+import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutionStore;
+import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutionUnitAdapter;
+import io.github.itaudio.agentplatform.core.port.DefaultPortRegistry;
+import io.github.itaudio.agentplatform.core.port.PortResolver;
+import io.github.itaudio.agentplatform.runtime.recovery.RecoveryScanScheduler;
+import io.github.itaudio.agentplatform.server.service.ApprovalService;
 import io.github.itaudio.agentplatform.spi.capability.AgentInvoker;
+import io.github.itaudio.agentplatform.spi.execution.ExecutionUnitPort;
+import io.github.itaudio.agentplatform.spi.execution.recovery.StaleCallKind;
+import io.github.itaudio.agentplatform.spi.execution.recovery.StaleCallScanner;
+import io.github.itaudio.agentplatform.spi.governance.AuditAction;
+import io.github.itaudio.agentplatform.spi.governance.AuditResult;
+import io.github.itaudio.agentplatform.spi.guardrails.store.ApprovalStore;
+import io.github.itaudio.agentplatform.spi.port.PortRegistry;
+import io.github.itaudio.agentplatform.spi.port.PortResolution;
 import io.github.itaudio.agentplatform.spi.port.PortRegistry;
 import io.github.itaudio.agentplatform.starter.port.PortAssemblyProperties;
 import io.github.itaudio.agentplatform.runtime.AgentRuntime;
@@ -38,6 +53,7 @@ import io.github.itaudio.agentplatform.spi.governance.store.CredentialStore;
 import io.github.itaudio.agentplatform.spi.governance.store.SessionEventStore;
 import java.time.Clock;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import javax.crypto.SecretKey;
@@ -265,6 +281,160 @@ public class PlatformServerConfiguration {
                 definitionStore, versionStore, shareStore, tenantFilter, auditService, clock,
                 currentVersions, handleCache.getIfAvailable(() -> AgentHandleCache.NoOp.INSTANCE));
     }
+
+    /**
+     * 审批存储 —— 内存态。
+     *
+     * <p><b>租户按当前上下文解析</b>：与数据库实现同口径。
+     * 若在这里把租户定死，多租户切换后两者行为就会分叉，
+     * 而契约测试跑的是同一组断言，分叉只会在生产里暴露。
+     *
+     * @param tenantResolver 租户解析器
+     * @return 审批存储
+     */
+    @Bean
+    @ConditionalOnMissingBean(ApprovalStore.class)
+    public ApprovalStore approvalStore(TenantResolver tenantResolver) {
+        return new InMemoryApprovalStore(tenantResolver::currentTenant);
+    }
+
+    /**
+     * 审批服务 —— 人机协同的人工介入入口。
+     *
+     * @param approvalStore 审批存储
+     * @param auditService  审计服务
+     * @param clock         时钟
+     * @return 审批服务
+     */
+    @Bean
+    public ApprovalService approvalService(
+            ApprovalStore approvalStore, AuditService auditService, Clock clock) {
+        return new ApprovalService(approvalStore, auditService, clock);
+    }
+
+    /**
+     * 执行单元端口 —— 平台服务里执行事实的入口。
+     *
+     * <p><b>为什么需要这个 Bean</b>：
+     * 执行单元的实现、幂等边界、恢复扫描器都已存在，但<b>没有任何运行中的路径实例化它们</b>。
+     * 组件齐全而不接线，等于能力为零 —— 这类缺陷在单元测试里全绿，
+     * 因为单元测试自己 {@code new} 出了对象。
+     *
+     * <p><b>选择来自端口解析</b>：部署配置选中哪个实现（PostgreSQL 或内存态）
+     * 由 {@code execution.unit} 端口决定，与其余端口同一口径。
+     * 未接入端口注册表时退回内存态 —— 它 {@code degraded()} 如实返回 {@code true}，
+     * 降级不会被静默掩盖。
+     *
+     * @param portRegistry 端口注册表；未提供表示不接入端口解析
+     * @param portProperties 端口装配配置；未提供表示无部署侧显式配置
+     * @param tenantResolver 租户解析器
+     * @param clock 时钟
+     * @return 执行单元端口
+     */
+    @Bean
+    @ConditionalOnMissingBean(ExecutionUnitPort.class)
+    public ExecutionUnitPort executionUnit(
+            ObjectProvider<PortRegistry> portRegistry,
+            ObjectProvider<PortAssemblyProperties> portProperties,
+            TenantResolver tenantResolver,
+            Clock clock) {
+        PortRegistry registry = portRegistry.getIfAvailable();
+        if (registry != null) {
+            PortAssemblyProperties properties = portProperties.getIfAvailable();
+            Map<String, String> explicitConfig =
+                    properties == null ? Map.of() : properties.explicitImplementations();
+            try {
+                PortResolution resolution =
+                        new PortResolver(registry).resolve(EXECUTION_UNIT_PORT_ID, List.of(), explicitConfig);
+                Object instance = ((DefaultPortRegistry) registry)
+                        .supplyInstance(resolution.implementationId());
+                if (instance instanceof ExecutionUnitPort unit) {
+                    return unit;
+                }
+            } catch (RuntimeException unavailable) {
+                // 端口实现不可用：退回内存态并保持降级可见，而不是让服务起不来。
+                // 执行事实的写入失败才是致命的，装配失败可以先降级。
+            }
+        }
+        return new InMemoryExecutionUnitAdapter(
+                new InMemoryExecutionStore(tenantResolver.currentTenant()));
+    }
+
+    /**
+     * 恢复扫描调度器 —— 让超期与未知的调用真的会被发现。
+     *
+     * <p><b>默认不创建</b>：只有显式开启时才产出 Bean。
+     * 后台线程是部署方的选择，不是引入依赖的副作用。
+     *
+     * <p><b>它不重放</b>：扫描结果只被登记为待处理事实
+     * （{@code NEEDS_PROBE} / {@code NEEDS_HUMAN}），
+     * 是否重放取决于查证结论与人的判断 ——
+     * 把重放藏进后台循环，等于让「可能重复扣费」的决定发生在没人看着的地方。
+     *
+     * @param executionUnit   执行单元（提供执行事实）
+     * @param properties      配置属性
+     * @param clock           时钟
+     * @param auditService    审计服务
+     * @return 调度器；未启用时为 {@code null}（不注册 Bean）
+     */
+    @Bean(destroyMethod = "close")
+    @ConditionalOnMissingBean(RecoveryScanScheduler.class)
+    public RecoveryScanScheduler recoveryScanScheduler(
+            ObjectProvider<ExecutionUnitPort> executionUnit,
+            PlatformServerProperties properties,
+            Clock clock,
+            AuditService auditService) {
+        PlatformServerProperties.RecoveryScan scan = properties.recoveryScan();
+        if (scan == null || !scan.enabledOrDefault()) {
+            // 未启用：返回 null 让 Spring 不注册该 Bean，而不是注册一个不工作的空壳。
+            return null;
+        }
+        ExecutionUnitPort unit = executionUnit.getIfAvailable();
+        if (unit == null) {
+            return null;
+        }
+        return new RecoveryScanScheduler(
+                new StaleCallScanner(unit.store()),
+                round -> recordRecoveryRound(round, auditService),
+                clock,
+                scan.limitOrDefault())
+                .start(scan.intervalSecondsOrDefault());
+    }
+
+    /**
+     * 把一轮扫描结果记入审计。
+     *
+     * <p><b>为什么要审计而不是只打日志</b>：
+     * 「有调用卡住了、却没有人知道」是这类系统最典型的失败方式。
+     * 扫描发现的东西必须进入有人看的地方。
+     *
+     * @param round        本轮结果
+     * @param auditService 审计服务
+     */
+    private static void recordRecoveryRound(
+            RecoveryScanScheduler.ScanRound round, AuditService auditService) {
+        if (round.needingAttention() == 0) {
+            return;
+        }
+        auditService.record(
+                RECOVERY_SCAN_SUBJECT,
+                AuditAction.RUN_FAILED,
+                RECOVERY_SCAN_TARGET,
+                AuditResult.FAILURE,
+                "恢复扫描发现 " + round.needingAttention() + " 个调用需要过问（查证 "
+                        + round.of(StaleCallKind.NEEDS_PROBE).size() + "，人工 "
+                        + round.of(StaleCallKind.NEEDS_HUMAN).size() + "），扫描时刻 "
+                        + round.scannedAt() + (round.truncated() ? "（已触上限，仍有积压）" : ""));
+    }
+
+    /** 恢复扫描的动作主体。 */
+    private static final String RECOVERY_SCAN_SUBJECT = "recovery-scan";
+
+    /** 恢复扫描的审计目标。 */
+    private static final String RECOVERY_SCAN_TARGET = "execution.recovery";
+
+    /** 执行单元端口标识 —— 与 {@link ExecutionUnitPort#PORT_ID} 同一口径。 */
+    private static final String EXECUTION_UNIT_PORT_ID = ExecutionUnitPort.PORT_ID;
 
     /**
      * 凭据托管服务。

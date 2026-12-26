@@ -1,6 +1,6 @@
 # 第 13 层　AI 注册中心
 
-> 端口：`config.registry`（`AiRegistryPort`）　实现：HTTP 注册中心 / 本地注册表（降级）
+> 端口：`config.registry`（`AiRegistryPort`，实例面）+ `config.mcp-registry`（`McpRegistryPort`，MCP 目录面）　实现：HTTP 注册中心 / 本地注册表（降级）；Nacos MCP Registry HTTP / 本地目录（降级）
 
 ## 这一层解决什么问题
 
@@ -22,6 +22,8 @@
 **换注册中心**（Nacos → Eureka → Consul）：实现 `AiRegistryPort`。
 
 契约里 `currentVersion(service)` 与 `publishVersion(service, version)` 是本层特有的 —— 一般的注册中心没有「版本」概念，它们注册的是实例。
+
+**MCP 目录面（`config.mcp-registry`）与实例面分工**：实例面回答「哪个进程在跑」（注册/心跳/健康），目录面回答「哪些 AI 能力以哪个版本对外」（服务器+工具清单+参数 Schema+端点+命名空间）。目录面键为 `(serverName, version)`，重复注册幂等更新并保留首次注册时刻，注销幂等；工具参数 Schema 在契约层校验（`type=object` 且含 `properties`），非法在构造期即被拒绝。生产实现 `HttpMcpRegistryAdapter` 走 Nacos MCP Registry HTTP OpenAPI（`/mcp/servers`、`/mcp/tools`），不引入 `com.alibaba.nacos:*`（ADR-0006）；本地实现 `LocalMcpRegistryAdapter` 声明 `degraded=true`。两面混用会让注销实例与下线工具混为一谈，故刻意分端口。
 
 **注册中心的降级实现要特别小心**：本地注册表在多实例部署下**各说各话**（实例 A 认为当前版本是 v2，实例 B 认为还是 v1）。因此：
 

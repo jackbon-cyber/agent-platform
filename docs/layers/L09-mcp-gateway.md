@@ -1,6 +1,6 @@
 # 第 9 层　MCP 网关层
 
-> 端口：`orchestration.mcp`（`McpToolInvokerPort`）　实现：MCP 协议 / 内建工具 / 降级
+> 端口：`orchestration.mcp`（`McpToolInvokerPort`，调用面）+ `config.mcp-registry`（`McpRegistryPort`，目录面）　实现：MCP 协议 / 内建工具 / 降级；Nacos MCP Registry HTTP / 本地目录（降级）
 
 ## 这一层解决什么问题
 
@@ -33,6 +33,8 @@
 | `invoke(qualifiedName, args, timeout)` | 带超时的调用 |
 
 `validateArguments` 独立成一步的理由：参数错误是**调用方的问题**，不应该消耗一次真实的工具执行（可能产生副作用）。
+
+**工具目录的归属（`config.mcp-registry`）**：工具清单、参数 JSON Schema、版本与端点登记在 MCP 注册中心端口（控制面），生产实现走 Nacos MCP Registry HTTP OpenAPI（`HttpMcpRegistryAdapter`，不引厂商 SDK，见 ADR-0006），本地实现为降级。调用面（本层 `orchestration.mcp`）只消费目录，不登记目录。Higress 数据面（REST→MCP 桥接、双路径域名、五级流控、八维安全）以 `deploy/higress/`、`deploy/nacos/` 部署清单承载，网关本体不属于平台。详见 `docs/article-nacos-higress-comparison.md`。
 
 ## 常见坑
 

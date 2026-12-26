@@ -20,6 +20,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param credentialKey            凭据加密密钥（Base64 编码）；为空时生成随机密钥
  * @param credentialKeyId          凭据加密密钥标识
  * @param deploymentProfile        部署单元 profile；为空时使用默认 profile
+ * @param recoveryScan             恢复扫描配置
  */
 @ConfigurationProperties(prefix = "agent-platform")
 public record PlatformServerProperties(
@@ -28,7 +29,8 @@ public record PlatformServerProperties(
         Integer sessionEventReplayLimit,
         String credentialKey,
         String credentialKeyId,
-        String deploymentProfile) {
+        String deploymentProfile,
+        RecoveryScan recoveryScan) {
 
     /** 默认租户标识。 */
     public static final String DEFAULT_TENANT_ID = "default";
@@ -92,5 +94,52 @@ public record PlatformServerProperties(
      */
     public DeploymentProfile deploymentProfileOrDefault() {
         return DeploymentProfile.fromValue(deploymentProfile);
+    }
+
+    /**
+     * 恢复扫描配置。
+     *
+     * <p><b>默认关闭</b>：扫描会读执行事实表，在没有执行单元存储的部署里
+     * 开了也没有意义；更重要的是，后台线程应当是部署方的显式选择，
+     * 而不是引入依赖后就悄悄跑起来的副作用。
+     *
+     * @param enabled         是否启用
+     * @param intervalSeconds 扫描间隔（秒）
+     * @param limit           每类扫描上限
+     */
+    public record RecoveryScan(Boolean enabled, Long intervalSeconds, Integer limit) {
+
+        /** 默认每类扫描上限。 */
+        public static final int DEFAULT_LIMIT = 100;
+
+        /** 默认扫描间隔（秒）。 */
+        public static final long DEFAULT_INTERVAL_SECONDS = 60L;
+
+        /**
+         * 是否启用。
+         *
+         * @return 启用返回 {@code true}；未配置时为 {@code false}
+         */
+        public boolean enabledOrDefault() {
+            return Boolean.TRUE.equals(enabled);
+        }
+
+        /**
+         * 扫描间隔。
+         *
+         * @return 间隔秒数
+         */
+        public long intervalSecondsOrDefault() {
+            return intervalSeconds == null ? DEFAULT_INTERVAL_SECONDS : intervalSeconds;
+        }
+
+        /**
+         * 每类扫描上限。
+         *
+         * @return 上限
+         */
+        public int limitOrDefault() {
+            return limit == null ? DEFAULT_LIMIT : limit;
+        }
     }
 }

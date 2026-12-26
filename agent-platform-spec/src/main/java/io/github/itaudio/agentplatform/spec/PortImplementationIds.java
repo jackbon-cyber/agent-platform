@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 端口实现标识的<b>唯一来源</b> —— 36 个端口实现标识的收敛常量表。
+ * 端口实现标识的<b>唯一来源</b> —— 38 个端口实现标识的收敛常量表。
  *
  * <p><b>为什么标识要放在 spec 层</b>：端口实现标识同时出现在四处：
  * <ol>
@@ -128,6 +128,14 @@ public final class PortImplementationIds {
     /** 配置注册表 —— 本地（降级实现）。 */
     public static final String CONFIG_REGISTRY_LOCAL = "config.registry.local";
 
+    // ---- MCP 注册中心端口（config.mcp-registry）----------------------------------------
+
+    /** MCP 注册中心 —— HTTP（Nacos MCP Registry OpenAPI，生产实现）。 */
+    public static final String CONFIG_MCP_REGISTRY_HTTP = "config.mcp-registry.http";
+
+    /** MCP 注册中心 —— 本地（降级实现）。 */
+    public static final String CONFIG_MCP_REGISTRY_LOCAL = "config.mcp-registry.local";
+
     // ---- 审计出口端口（audit.sink）------------------------------------------------------
 
     /** 审计出口 —— 文件。 */
@@ -171,7 +179,16 @@ public final class PortImplementationIds {
     // ---- 意图解析端口（intent.resolver）------------------------------------------------
 
     /** 意图解析 —— 规则表。 */
+    /** 意图解析 —— 规则表（生产）。 */
     public static final String INTENT_RESOLVER_RULE = "intent.resolver.rule";
+
+    // ---- 执行单元端口（execution.unit）-----------------------------------------------
+
+    /** 执行单元 —— PostgreSQL 持久化（生产）。 */
+    public static final String EXECUTION_UNIT_POSTGRES = "execution.unit.postgres";
+
+    /** 执行单元 —— 内存态（降级实现，不跨进程存活）。 */
+    public static final String EXECUTION_UNIT_IN_MEMORY = "execution.unit.in-memory";
 
     /** 意图解析 —— 兜底（降级实现）。 */
     public static final String INTENT_RESOLVER_FALLBACK = "intent.resolver.fallback";
@@ -294,12 +311,14 @@ public final class PortImplementationIds {
                 MEMORY_INTENT_LLM, MEMORY_INTENT_FALLBACK));
         byPort.put("config.source", Set.of(CONFIG_SOURCE_HTTP, CONFIG_SOURCE_FILE));
         byPort.put("config.registry", Set.of(CONFIG_REGISTRY_HTTP, CONFIG_REGISTRY_LOCAL));
+        byPort.put("config.mcp-registry", Set.of(CONFIG_MCP_REGISTRY_HTTP, CONFIG_MCP_REGISTRY_LOCAL));
         byPort.put("audit.sink", Set.of(AUDIT_SINK_FILE, AUDIT_SINK_LOCAL));
         byPort.put("eval.dataset", Set.of(EVAL_DATASET_FILE, EVAL_DATASET_LOCAL));
         byPort.put("eval.judge", Set.of(EVAL_JUDGE_HTTP, EVAL_JUDGE_RULE));
         byPort.put("metrics.source", Set.of(METRICS_SOURCE_PROMETHEUS, METRICS_SOURCE_LOCAL));
         byPort.put("security.threat", Set.of(SECURITY_THREAT_HTTP, SECURITY_THREAT_LOCAL));
         byPort.put("intent.resolver", Set.of(INTENT_RESOLVER_RULE, INTENT_RESOLVER_FALLBACK));
+        byPort.put("execution.unit", Set.of(EXECUTION_UNIT_POSTGRES, EXECUTION_UNIT_IN_MEMORY));
         byPort.put("orchestration.mcp", Set.of(ORCHESTRATION_MCP_INVOKER, ORCHESTRATION_MCP_FALLBACK));
         byPort.put("orchestration.skill", Set.of(
                 ORCHESTRATION_SKILL_IN_MEMORY, ORCHESTRATION_SKILL_FALLBACK));

@@ -1,0 +1,35 @@
+server:
+  name: openapi-server
+tools:
+  - name: cancel_order
+    description: Cancel an order (high risk)
+    args:
+      - name: orderId
+        description: ""
+        type: string
+        required: true
+        position: path
+      - name: reason
+        description: ""
+        type: string
+        required: true
+        position: body
+    requestTemplate:
+      url: http://127.0.0.1:18082/api/orders/{orderId}/cancel
+      method: POST
+      headers:
+        - key: Content-Type
+          value: application/json
+    responseTemplate: {}
+  - name: query_order
+    description: Query an order by id
+    args:
+      - name: orderId
+        description: ""
+        type: string
+        required: true
+        position: path
+    requestTemplate:
+      url: http://127.0.0.1:18082/api/orders/{orderId}
+      method: GET
+    responseTemplate: {}

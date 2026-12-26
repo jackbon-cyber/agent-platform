@@ -135,7 +135,7 @@ public final class SessionManager {
         String sessionId = sessionIdGenerator.get();
         AgentSession session = new AgentSession(
                 tenantResolver.currentTenant(), sessionId, agentName, version, userId,
-                SessionState.ACTIVE, now, null);
+                SessionState.ACTIVE, now, null, AgentSession.INITIAL_REVISION);
         AgentSession created = sessionStore.create(session);
         record(created, SessionEventType.SESSION_CREATED, "会话已创建");
         return created;
@@ -181,11 +181,12 @@ public final class SessionManager {
     public AgentSession terminate(String sessionId) {
         AgentSession session = sessionStore.find(sessionId)
                 .orElseThrow(() -> new SessionNotFoundException(sessionId));
-        if (session.state() == SessionState.TERMINATED) {
+        if (session.isTerminal()) {
             return session;
         }
         AgentSession terminated = session.terminatedCopy(Instant.now(clock));
-        AgentSession updated = sessionStore.update(terminated);
+        // 带版本条件更新：并发方已改过则抛出冲突，绝不覆盖。
+        AgentSession updated = sessionStore.update(terminated, session.revision());
         record(updated, SessionEventType.SESSION_TERMINATED, "会话已终止");
         eventStream.close(sessionId);
         return updated;

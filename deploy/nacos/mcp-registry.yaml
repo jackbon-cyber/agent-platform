@@ -1,0 +1,51 @@
+# Nacos MCP Registry (control plane) deployment sample.
+# Corresponds to article: Nacos 3.x as MCP Registry — server/tool catalog,
+# JSON Schema parameter definitions, versions and endpoints.
+#
+# Platform side: HttpMcpRegistryAdapter calls these HTTP OpenAPI paths:
+#   POST   {base}/mcp/servers
+#   DELETE {base}/mcp/servers/{serverName}/versions/{version}
+#   GET    {base}/mcp/servers/{serverName}/versions/{version}
+#   GET    {base}/mcp/servers
+#   GET    {base}/mcp/tools        (optional; adapter falls back to local expansion on 404)
+#
+# No vendor SDK is used (ADR-0006): the platform adapter only speaks HTTP.
+# This file is a deployment sample, not a Nacos server image definition.
+# Adjust endpoints/namespace/authN to the target Nacos 3.x cluster before use.
+
+nacos:
+  mcpRegistry:
+    # Base URI passed to HttpMcpRegistryAdapter(baseUri). No trailing path beyond
+    # the Nacos context path; the adapter appends /mcp/servers...
+    baseUri: "http://127.0.0.1:8848/nacos"
+    namespace: "public"
+    # Access token header name used by the adapter: "accessToken" (omit when not needed).
+    accessToken: ""
+    requestTimeoutSeconds: 5
+
+# Catalog conventions enforced by McpRegistryPort contract:
+# - key: (serverName, version); re-registering the same key updates in place.
+# - every tool parameters must be a JSON Schema object: type=object + properties map.
+# - namespace is a tool-name prefix (qualifiedName = namespace + tool name).
+catalog:
+  naming:
+    serverNamePattern: "^[a-z][a-z0-9_-]*$"
+    versionPattern: "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$"
+  exampleServer:
+    serverName: "order-service"
+    version: "1.0.0"
+    description: "Order query/cancel tools exposed via Higress McpBridge"
+    endpoint: "https://higress.example.com/mcp/order-service"
+    namespace: "order."
+    tools:
+      - name: "query_order"
+        description: "Query an order by id"
+        parameters:
+          type: "object"
+          properties:
+            orderId:
+              type: "string"
+          required: ["orderId"]
+    metadata:
+      owner: "order-team"
+      riskLevel: "L2"

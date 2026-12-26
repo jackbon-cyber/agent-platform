@@ -553,7 +553,110 @@ mvn -pl agent-platform-adapter test -Dtest=KnowledgeRetrieverContractTest
 
 ---
 
-## 四、常见坑
+## 四、给你的工具接上副作用安全与审批
+
+只要你的工具会对外产生**不可撤销**的效果（发信、扣款、删除、改核心数据），就必须经过下面两道关口。
+
+### 步骤 1：让调用走幂等边界
+
+不要自己「先查再调」。用 `IdempotentInvocation` 包住真实调用：
+
+```java
+// 幂等键 = 租户 | 会话 | 指令 | 步骤 | 工具
+// 注意：不含尝试次数，否则每次重试都是新键，唯一约束形同虚设
+ToolCallRecord record = idempotentInvocation.invoke(
+        context,                       // 租户 / 会话 / 指令
+        new ToolInvocation(stepId, toolId, inputArgs, deadline),
+        invocation -> myTool.call(invocation),   // 真实调用
+        key -> "rec-" + stableIdOf(key));        // 同一步骤恒定
+```
+
+**你必须遵守的约定**：
+
+| 情况 | 抛什么 | 为什么 |
+|---|---|---|
+| 对方明确拒绝 / 参数非法 | `ToolInvocationException` | 可确认没有副作用，允许重试 |
+| **没在期限内返回** | `ToolTimeoutException` | 外部动作**可能已发生**，会记为未知 |
+
+`ToolTimeoutException` 一定要抛，不要 catch 后当成普通失败再重试 —— 那是重复扣款的直接成因。
+
+### 步骤 2：为未知结果提供查证
+
+如果你的外部系统能查询「这笔操作到底做了没有」，实现 `ToolCallProbe`：
+
+```java
+// 能查到就如实返回；查不到必须返回 UNVERIFIABLE，不要猜
+ToolCallResolution resolution = probe.probe(record);
+```
+
+**查不到时返回 `UNVERIFIABLE` 不是失败**：它会转人工，而猜一个结果才是不负责任。
+
+### 步骤 3：判定风险级别
+
+`RiskRule.levelOf(toolId, actionType)` 按关键词判定。若你的工具名不含关键词，**默认是「需审批」** —— 这是有意的：默认只读会让一个陌生的写操作直接放行。
+
+### 步骤 4：执行前过审批门禁
+
+```java
+if (!ApprovalGate.allows(approvalStore.findLatestByToolCall(recordId).orElse(null), now)) {
+    throw new IllegalStateException(ApprovalGate.denialReason(approval, now));
+}
+// 门禁通过后，仍然要走幂等边界
+```
+
+### 步骤 5：发布度量与评估样本
+
+执行度量只是快照，没有出口就没人看得见。接上指标出口（依赖 Micrometer，由部署侧决定导出器）：
+
+```java
+// 未知与超时各自独立成指标，绝不并入失败 —— 处置方式完全不同
+new ExecutionMetricsExporter(meterRegistry).publish(new ExecutionMetrics(
+        succeeded, failed, unknown, timedOut, retried, outboxBacklog, durations));
+```
+
+把失败的调用导出成回归样本（默认脱敏；原文须显式请求并带标记）：
+
+```java
+// UNKNOWN / TIMEOUT 不会被导出 —— 它们连「实际结果」都答不上
+List<EvalSample> samples = EvalSampleFactory.fromCalls(toolCallRecords);
+// 与基线比，而不是与「零失败」比：回归集本来就有已知失败
+Optional<String> regression = EvalSampleFactory.regressionOf(
+        EvalReport.score(currentSamples), EvalReport.score(baselineSamples));
+```
+
+追踪里只放**提示词版本标识与摘要**，不放原文：
+
+```java
+PromptVersion version = PromptVersion.of("support-agent.system.v3", systemPrompt);
+// version.digest() 可比较、不可还原；版本内容本身归配置中心管理
+```
+
+### 步骤 6：验证
+
+```bash
+mvn -pl agent-platform-adapter test -Dtest=PgApprovalStoreIntegrationTest
+mvn -pl agent-platform-spi test -Dtest=ApprovalGateTest,RetryPolicyTest
+mvn -pl agent-platform-core test -Dtest=ExecutionMetricsExporterTest
+mvn -pl agent-platform-runtime test -Dtest=RecoveryScanSchedulerTest
+mvn -pl agent-platform-server test -Dtest=ApprovalRestApiTest,RecoveryScanWiringTest
+mvn test
+```
+
+### 自检清单
+
+- [ ] 幂等键不含尝试次数
+- [ ] 超时抛 `ToolTimeoutException`，没有被当成失败
+- [ ] 未知态有查证入口，查不到时返回 `UNVERIFIABLE`
+- [ ] 高危动作在执行前过了审批门禁
+- [ ] 批准之后仍然走幂等边界
+- [ ] 度量里未知与超时没有被并进失败
+- [ ] 评估样本默认脱敏，且未把未知态当成可比样本
+- [ ] 追踪里只放提示词版本标识，不放原文
+- [ ] 真实 PostgreSQL 上的集成测试通过（不是被跳过）
+
+---
+
+## 五、常见坑
 
 ### 坑 1：在契约接口的方法签名里用厂商类型
 
@@ -585,7 +688,7 @@ Map<String, Object> fetch(String topic);
 
 ---
 
-## 五、常用验证命令速查
+## 六、常用验证命令速查
 
 | 目的 | 命令 |
 |---|---|
@@ -598,7 +701,7 @@ Map<String, Object> fetch(String topic);
 
 ---
 
-## 六、读代码的顺序建议
+## 七、读代码的顺序建议
 
 第一次接触这个 codebase，建议按这个顺序读：
 

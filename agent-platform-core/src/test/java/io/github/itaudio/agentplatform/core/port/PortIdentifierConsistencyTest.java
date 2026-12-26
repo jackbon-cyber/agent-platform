@@ -6,9 +6,11 @@ import io.github.itaudio.agentplatform.spi.audit.AuditSinkPort;
 import io.github.itaudio.agentplatform.spi.audit.MetricsSourcePort;
 import io.github.itaudio.agentplatform.spi.config.AiConfigSourcePort;
 import io.github.itaudio.agentplatform.spi.config.AiRegistryPort;
+import io.github.itaudio.agentplatform.spi.config.McpRegistryPort;
 import io.github.itaudio.agentplatform.spi.eval.EvalDatasetPort;
 import io.github.itaudio.agentplatform.spi.eval.EvalJudgePort;
 import io.github.itaudio.agentplatform.spi.intent.IntentResolverPort;
+import io.github.itaudio.agentplatform.spi.execution.ExecutionUnitPort;
 import io.github.itaudio.agentplatform.spi.knowledge.KnowledgeIndexerPort;
 import io.github.itaudio.agentplatform.spi.knowledge.KnowledgeRetrieverPort;
 import io.github.itaudio.agentplatform.spi.memory.SemanticMemoryStorePort;
@@ -74,6 +76,7 @@ class PortIdentifierConsistencyTest {
             MetricsSourcePort.PORT_ID,
             AiConfigSourcePort.PORT_ID,
             AiRegistryPort.PORT_ID,
+            McpRegistryPort.PORT_ID,
             EvalDatasetPort.PORT_ID,
             EvalJudgePort.PORT_ID,
             IntentResolverPort.PORT_ID,
@@ -88,7 +91,8 @@ class PortIdentifierConsistencyTest {
             ThreatScannerPort.PORT_ID,
             MindStatePort.PORT_ID,
             ProvenancePort.PORT_ID,
-            IntentReasoningPort.PORT_ID);
+            IntentReasoningPort.PORT_ID,
+            ExecutionUnitPort.PORT_ID);
 
     @Test
     @DisplayName("端口清单 SPI 契约的每个端口都必须登记在 spec 标识表里")

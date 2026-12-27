@@ -11,8 +11,9 @@
 | Higress 2.2.8 | `higress-verify`（`all-in-one:2.2.8`，宿主 `18080`/`18001`/`18443`） | `McpBridge` + `Ingress` + `mcp-server` WasmPlugin 2.0.3 + `golang-filter-mcp-session` |
 | Redis 会话存储 | `mcp-verify-redis`（`redis:7-alpine`，`172.17.0.3:6379`） | `higress-config` ConfigMap `mcpServer.redis.address`；实测生成 `mcp-server-session:v1:...` 键 |
 | 认证插件 | `key-auth.internal`（`key-auth` WasmPlugin 2.0.0） | `keys=[x-api-key]` + `credentials=[demo-secret-key]` + `global_auth=true`，全网关生效 |
-| 限流插件 | `mcp-key-rate-limit.internal`（`key-rate-limit` WasmPlugin 2.0.1） | `limit_by_header=x-api-key`、`query_per_second=3`；12 并发突发 `200:3 / 429:9` |
-| HITL 审批插件 | `hitl-ext-auth.internal`（`ext-auth` WasmPlugin 2.0.5） | `forward_auth` → `approval-service.static:18083/api/v1/approvals/check`，403 拒绝 / 带令牌 200 放行 |
+| 五级限流插件 | `mcp-cluster-five-dim-rate-limit.internal`（`cluster-key-rate-limit` WasmPlugin 2.0.5） | `rule_name=mcp-five-dim-v1`、`redis.service_name=redis.static`（McpBridge + Ingress）；`rule_items` 5 条按 `x-api-key`/`x-tenant-id`/`x-agent-id`/`x-user-id`/`x-tool-name`，`FIVE_DIM_RATE_LIMIT_OK` |
+| 原单维限流插件 | `mcp-key-rate-limit.internal`（`key-rate-limit` WasmPlugin 2.0.1） | `limit_by_header=x-api-key`、`query_per_second=3`；12 并发突发 `200:3 / 429:9`（当前实服阈值调到 50 QPS 以让五维压测可见） |
+| HITL 审批插件 | `hitl-ext-auth.internal`（`ext-auth` WasmPlugin 2.0.5） | `forward_auth` → `approval-service.static:18083/api/v1/approvals/check`；`match_rule_headers=[{name: x-approval-token, exists: false}]` + `with_request_body: true`，回调按 JSON-RPC `params.name` 仅拦 `cancel_order`；`HITL_TOOL_CONVERGENCE_OK` |
 | Nacos 3.2.4 控制面 | `192.168.10.11:8848/nacos/v3/admin/ai/mcp` | 登记 `order-service` 1.0.0、`query_order`/`cancel_order` 工具与 SSE 端点 |
 
 ## 一键复跑
@@ -68,7 +69,20 @@ python3 probe-approval-contract.py
 
 预期：`probe-hitl.py` 无令牌 `403 {"allowed": false, "decision": "deny"}`，带 `x-approval-token: demo-approved-token` `200`；`verify-rate-limit.py` 输出 `BURST {200: 3, 429: 9}` 与 `RATE_LIMIT_429_OK`；`probe-approval-contract.py` 在 `deny`/`token`/`allow` 三模式下分别返回 403/403/200。
 
-网关日志佐证：`via_wasm::higress-system.mcp-key-rate-limit.internal::Too_many_requests`（429）与 `via_wasm::higress-system.hitl-ext-auth.internal::ext-auth.unauthorized`（403）。
+网关日志佐证：`via_wasm::higress-system.mcp-key-rate-limit.internal::Too_many_requests`（429）、`via_wasm::higress-system.mcp-cluster-five-dim-rate-limit.internal::cluster-key-rate-limit.rejected`（429）、`via_wasm::higress-system.hitl-ext-auth.internal::ext-auth.unauthorized`（403）。
+
+## 五级维度限流与 HITL 按工具名收敛复跑（2026-12-28）
+
+```bash
+python3 verify-five-dim-rate-limit.py     # FIVE_DIM_RATE_LIMIT_OK
+python3 verify-hitl-convergence.py        # HITL_TOOL_CONVERGENCE_OK
+```
+
+`verify-five-dim-rate-limit.py` 要求 `redis.static` 条目与 `/` Ingress 已存在（见 `setup-bridge.py` 的 McpBridge 拓扑，本轮追加 `redis` 静态条目 `172.28.0.10:6379` + `redis.internal` Ingress `higress.io/destination: redis.static:80`）。每维 4 线程并发 8 个 `tools/list`，阈值 2 QPS 命中 `{200: 2, 429: 6}`，未命中维度 `{200: 8}`；维度间间隔 1.1s 让 Redis 计数器回填；脚本会先把审批服务切 `mode=allow` 以隔离 HITL。
+
+`verify-hitl-convergence.py` 会把审批服务切到 `mode=token`：`tools/list 200`、`query_order 200 (PAID)`、`cancel_order` 无令牌 `403 {"allowed": false, "decision": "deny"}`、带 `x-approval-token: demo-approved-token` `200`。`ext-auth` 2.0.5 的 `match_rule_headers` 只支持 `{name, exists}` 存在性判断，`headers_to_add.x-mcp-tool` 必须为空字符串（否则所有请求的工具名被写死）。
+
+熔断与重试幂等键：Higress 2.2.8 无对应内置插件，`EnvoyFilter`/Ingress 注解仅被 API 接受、无数据面生效证据，仍属平台侧样例（见 `docs/known-limitations.md` 九-C）。
 
 ## 实服关键事实（与平台部署样例的差异）
 

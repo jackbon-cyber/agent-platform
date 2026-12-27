@@ -33,13 +33,15 @@ import java.util.Optional;
  */
 public final class ApprovalService {
 
-    /**
-     * 默认批准有效期。
+    /** 默认批准有效期。
      *
      * <p>一小时：高危动作的批准不该长期有效，
      * 但也不该短到人刚看完上下文就过期。
      */
     public static final Duration DEFAULT_APPROVAL_TTL = Duration.ofHours(1);
+
+    /** 高危不可撤销动作的 Fail-Closed 窗口：15 秒内无人决定即默认拒绝。 */
+    public static final Duration HIGH_RISK_APPROVAL_TTL = Duration.ofSeconds(15);
 
     /** 审批存储。 */
     private final ApprovalStore approvalStore;
@@ -104,7 +106,9 @@ public final class ApprovalService {
         }
 
         Instant expiresAt = command.expiresAt() == null
-                ? now.plus(DEFAULT_APPROVAL_TTL)
+                ? now.plus(riskLevel == ToolRiskLevel.HIGH_RISK
+                        ? HIGH_RISK_APPROVAL_TTL
+                        : DEFAULT_APPROVAL_TTL)
                 : command.expiresAt();
         ApprovalRequest created = approvalStore.create(new ApprovalRequest(
                 command.approvalId(),
@@ -138,7 +142,24 @@ public final class ApprovalService {
      * @return 审批单；不存在或跨租户时为空
      */
     public Optional<ApprovalRequest> find(String approvalId) {
-        return approvalStore.find(approvalId);
+        return approvalStore.find(approvalId).map(this::applyComputedExpiration);
+    }
+
+    /**
+     * 按计算口径把超时的待审批单解释为 `EXPIRED`。
+     *
+     * <p><b>为什么不写回数据库</b>：过期由当前时刻计算，不依赖后台定时任务；
+     * 后台任务停摆时也不能把失效批准当成有效。数据库记录保持 PENDING 原貌，
+     * 审计仍能看到它曾经待审批，而门禁看到的是不可执行的 `EXPIRED`。
+     *
+     * @param approval 原始审批单
+     * @return 计算后的审批单
+     */
+    private ApprovalRequest applyComputedExpiration(ApprovalRequest approval) {
+        if (approval.status() == ApprovalStatus.PENDING && approval.isExpired(clock.instant())) {
+            return approval.expire(approval.expiresAt());
+        }
+        return approval;
     }
 
     /**
@@ -196,9 +217,13 @@ public final class ApprovalService {
      */
     private ApprovalRequest decide(
             String approvalId, String decidedBy, String note, boolean approve) {
-        ApprovalRequest existing = approvalStore.find(approvalId)
+        ApprovalRequest existing = find(approvalId)
                 .orElseThrow(() -> new ApprovalNotFoundException(approvalId));
         Instant now = clock.instant();
+        if (existing.status() == ApprovalStatus.EXPIRED) {
+            throw new ApprovalDecisionConflictException(
+                    approvalId, "审批已超时失效（Fail-Closed），不得改判；请重新申请");
+        }
         // 记录自身的规则判定决定是否合法（已决定不可改判、拒绝须有理由）。
         ApprovalRequest decided = approve
                 ? existing.approve(decidedBy, note, now)

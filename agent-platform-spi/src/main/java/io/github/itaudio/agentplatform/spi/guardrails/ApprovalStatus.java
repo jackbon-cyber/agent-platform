@@ -17,7 +17,10 @@ public enum ApprovalStatus {
     APPROVED,
 
     /** 已拒绝。 */
-    REJECTED;
+    REJECTED,
+
+    /** 超时未决：Fail-Closed 默认拒绝，由系统记录以区别于人工拒绝。 */
+    EXPIRED;
 
     /**
      * 是否已有决定。

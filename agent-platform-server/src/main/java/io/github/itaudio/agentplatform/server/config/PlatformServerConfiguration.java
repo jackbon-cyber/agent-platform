@@ -11,9 +11,13 @@ import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutio
 import io.github.itaudio.agentplatform.core.port.DefaultPortRegistry;
 import io.github.itaudio.agentplatform.core.port.PortResolver;
 import io.github.itaudio.agentplatform.runtime.recovery.RecoveryScanScheduler;
+import io.github.itaudio.agentplatform.server.service.AlwaysOnMainChainService;
 import io.github.itaudio.agentplatform.server.service.ApprovalService;
 import io.github.itaudio.agentplatform.spi.capability.AgentInvoker;
 import io.github.itaudio.agentplatform.spi.execution.ExecutionUnitPort;
+import io.github.itaudio.agentplatform.spi.inbound.InboundEventStore;
+import io.github.itaudio.agentplatform.spi.inbound.TurnLeaseStore;
+import io.github.itaudio.agentplatform.spi.inbound.UserDeliveryStore;
 import io.github.itaudio.agentplatform.spi.execution.recovery.StaleCallKind;
 import io.github.itaudio.agentplatform.spi.execution.recovery.StaleCallScanner;
 import io.github.itaudio.agentplatform.spi.governance.AuditAction;
@@ -74,7 +78,7 @@ import org.springframework.context.annotation.Primary;
  * 切到多租户时换掉它，业务代码不动。
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(PlatformServerProperties.class)
+@EnableConfigurationProperties({PlatformServerProperties.class, AlwaysOnStorageProperties.class})
 public class PlatformServerConfiguration {
 
     /**
@@ -310,6 +314,33 @@ public class PlatformServerConfiguration {
     public ApprovalService approvalService(
             ApprovalStore approvalStore, AuditService auditService, Clock clock) {
         return new ApprovalService(approvalStore, auditService, clock);
+    }
+
+    /**
+     * 常驻 Agent P0 主链路 —— 复用执行单元、审批与内存存储端口。
+     *
+     * @param tenantResolver 租户解析器
+     * @param executionUnit  执行单元端口
+     * @param approvalService 审批服务
+     * @param clock          时钟
+     * @return 主链路编排服务
+     */
+    @Bean
+    @ConditionalOnMissingBean(AlwaysOnMainChainService.class)
+    public AlwaysOnMainChainService alwaysOnMainChainService(
+            InboundEventStore inboundEventStore,
+            TurnLeaseStore turnLeaseStore,
+            UserDeliveryStore userDeliveryStore,
+            ExecutionUnitPort executionUnit,
+            ApprovalService approvalService,
+            Clock clock) {
+        return new AlwaysOnMainChainService(
+                inboundEventStore,
+                turnLeaseStore,
+                userDeliveryStore,
+                executionUnit,
+                approvalService,
+                clock);
     }
 
     /**

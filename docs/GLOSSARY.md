@@ -91,3 +91,7 @@
 | **检查点**（Checkpoint） | `AgentState` 的持久化快照。**不是缓存**：过期快照不得覆盖更新的执行状态（按 `checkpointVersion` 条件更新） |
 | **发件箱**（Outbox） | 「数据库提交了，事件一定发出去」的模式，避免双写窗口 |
 | **人工审批**（HITL） | 高危工具调用前必须由人批准；未批准时状态为 `PENDING_APPROVAL` |
+| **渠道事件**（Inbound Event） | 来自手机/Web/Slack/邮件/定时/Webhook/其他 Agent 的统一触发输入；以 `tenantId + channelType + externalEventId` 唯一定位，重复投递不产生新 Turn |
+| **Turn 租约**（Turn Lease） | 同一会话在任一时刻至多一个活跃 Turn 的执行独占权；用户新指令可插队，其他事件排队或合并；租约过期后由恢复扫描回收 |
+| **单一对外出口**（`SendToUser`） | Harness 中唯一允许向用户发送消息的工具；经发件箱投递并携带递增 `sequence`，客户端按序号缺号重拉 |
+| **Fail-Closed 审批** | 高危动作在 15 秒内无人批准即视为 `EXPIRED` 并拒绝执行；默认拒绝而非默认放行 |

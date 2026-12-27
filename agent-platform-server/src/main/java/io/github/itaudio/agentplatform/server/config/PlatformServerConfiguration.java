@@ -5,9 +5,6 @@ import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiring;
 import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiringOptions;
 import io.github.itaudio.agentplatform.core.capability.port.CapabilitySideTargets;
 import io.github.itaudio.agentplatform.core.registry.DefaultCapabilityRegistry;
-import io.github.itaudio.agentplatform.adapter.alwayson.memory.InMemoryInboundEventStore;
-import io.github.itaudio.agentplatform.adapter.alwayson.memory.InMemoryTurnLeaseStore;
-import io.github.itaudio.agentplatform.adapter.alwayson.memory.InMemoryUserDeliveryStore;
 import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryApprovalStore;
 import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutionStore;
 import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutionUnitAdapter;
@@ -81,7 +78,7 @@ import org.springframework.context.annotation.Primary;
  * 切到多租户时换掉它，业务代码不动。
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(PlatformServerProperties.class)
+@EnableConfigurationProperties({PlatformServerProperties.class, AlwaysOnStorageProperties.class})
 public class PlatformServerConfiguration {
 
     /**
@@ -331,14 +328,16 @@ public class PlatformServerConfiguration {
     @Bean
     @ConditionalOnMissingBean(AlwaysOnMainChainService.class)
     public AlwaysOnMainChainService alwaysOnMainChainService(
-            TenantResolver tenantResolver,
+            InboundEventStore inboundEventStore,
+            TurnLeaseStore turnLeaseStore,
+            UserDeliveryStore userDeliveryStore,
             ExecutionUnitPort executionUnit,
             ApprovalService approvalService,
             Clock clock) {
         return new AlwaysOnMainChainService(
-                new InMemoryInboundEventStore(),
-                new InMemoryTurnLeaseStore(),
-                new InMemoryUserDeliveryStore(),
+                inboundEventStore,
+                turnLeaseStore,
+                userDeliveryStore,
                 executionUnit,
                 approvalService,
                 clock);

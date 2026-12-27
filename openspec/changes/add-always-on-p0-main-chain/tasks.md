@@ -2,7 +2,7 @@
 
 ## 1. 契约与 Fail-Closed 审批基础
 
-- [x] 1.1 在 `agent-platform-spi` 新增 `InboundEventStore` / `TurnLeaseStore` / `UserDeliveryStore` 三个存储端口与 `InboundEvent` / `InboundEventStatus` / `TurnLease` / `TurnPriority` / `UserDelivery` 记录类型，并为 `ApprovalStatus` 新增 `EXPIRED` 终态；验证：`openspec validate add-always-on-p0-main-chain` 通过且 SPI 零厂商依赖守卫通过
+- [x] 1.1 在 `agent-platform-spi` 新增 `InboundEventStore` / `TurnLeaseStore` / `UserDeliveryStore` 三个存储端口与 `InboundEvent` / `TurnLease` / `TurnPriority` / `UserDelivery` 记录类型，并为 `ApprovalStatus` 新增 `EXPIRED` 终态；验证：`openspec validate add-always-on-p0-main-chain` 通过且 SPI 零厂商依赖守卫通过
 - [x] 1.2 扩展 `ApprovalRequest` 增加 `expire(Instant)` 方法（生成 `EXPIRED` 决定记录，决定人为 `system`），扩展 `ApprovalService` 的高危审批 TTL 为 15 秒并在 `find`/`listPending` 中计算过期；验证：SPI 与 server 单元测试覆盖 15 秒到期不放行、既有 1 小时默认 TTL 不破坏
 
 ## 2. 内存与 PostgreSQL 存储及契约测试

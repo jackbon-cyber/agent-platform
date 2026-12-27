@@ -5,15 +5,22 @@ import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiring;
 import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiringOptions;
 import io.github.itaudio.agentplatform.core.capability.port.CapabilitySideTargets;
 import io.github.itaudio.agentplatform.core.registry.DefaultCapabilityRegistry;
+import io.github.itaudio.agentplatform.adapter.alwayson.memory.InMemoryInboundEventStore;
+import io.github.itaudio.agentplatform.adapter.alwayson.memory.InMemoryTurnLeaseStore;
+import io.github.itaudio.agentplatform.adapter.alwayson.memory.InMemoryUserDeliveryStore;
 import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryApprovalStore;
 import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutionStore;
 import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutionUnitAdapter;
 import io.github.itaudio.agentplatform.core.port.DefaultPortRegistry;
 import io.github.itaudio.agentplatform.core.port.PortResolver;
 import io.github.itaudio.agentplatform.runtime.recovery.RecoveryScanScheduler;
+import io.github.itaudio.agentplatform.server.service.AlwaysOnMainChainService;
 import io.github.itaudio.agentplatform.server.service.ApprovalService;
 import io.github.itaudio.agentplatform.spi.capability.AgentInvoker;
 import io.github.itaudio.agentplatform.spi.execution.ExecutionUnitPort;
+import io.github.itaudio.agentplatform.spi.inbound.InboundEventStore;
+import io.github.itaudio.agentplatform.spi.inbound.TurnLeaseStore;
+import io.github.itaudio.agentplatform.spi.inbound.UserDeliveryStore;
 import io.github.itaudio.agentplatform.spi.execution.recovery.StaleCallKind;
 import io.github.itaudio.agentplatform.spi.execution.recovery.StaleCallScanner;
 import io.github.itaudio.agentplatform.spi.governance.AuditAction;
@@ -310,6 +317,31 @@ public class PlatformServerConfiguration {
     public ApprovalService approvalService(
             ApprovalStore approvalStore, AuditService auditService, Clock clock) {
         return new ApprovalService(approvalStore, auditService, clock);
+    }
+
+    /**
+     * 常驻 Agent P0 主链路 —— 复用执行单元、审批与内存存储端口。
+     *
+     * @param tenantResolver 租户解析器
+     * @param executionUnit  执行单元端口
+     * @param approvalService 审批服务
+     * @param clock          时钟
+     * @return 主链路编排服务
+     */
+    @Bean
+    @ConditionalOnMissingBean(AlwaysOnMainChainService.class)
+    public AlwaysOnMainChainService alwaysOnMainChainService(
+            TenantResolver tenantResolver,
+            ExecutionUnitPort executionUnit,
+            ApprovalService approvalService,
+            Clock clock) {
+        return new AlwaysOnMainChainService(
+                new InMemoryInboundEventStore(),
+                new InMemoryTurnLeaseStore(),
+                new InMemoryUserDeliveryStore(),
+                executionUnit,
+                approvalService,
+                clock);
     }
 
     /**

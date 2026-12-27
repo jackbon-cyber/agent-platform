@@ -99,6 +99,12 @@ public record ApprovalRequest(
         }
     }
 
+    /** Fail-Closed 超时系统决定人。 */
+    public static final String EXPIRED_BY_SYSTEM = "system";
+
+    /** Fail-Closed 超时决定说明。 */
+    public static final String EXPIRED_NOTE = "超时未决，Fail-Closed 默认拒绝";
+
     /**
      * 是否已过有效期。
      *
@@ -135,6 +141,20 @@ public record ApprovalRequest(
      */
     public ApprovalRequest approve(String decidedBy, String note, Instant at) {
         return decide(ApprovalStatus.APPROVED, decidedBy, note, at);
+    }
+
+    /**
+     * 超时未决（Fail-Closed 默认拒绝）。
+     *
+     * <p><b>为什么要记录为终态</b>：审计必须区分「人明确拒绝」与「无人响应而拒绝」，
+     * 两者代表完全不同的责任归属。
+     *
+     * @param at 超时判定时刻
+     * @return `EXPIRED` 终态审批单
+     * @throws IllegalStateException 已有决定时抛出
+     */
+    public ApprovalRequest expire(Instant at) {
+        return decide(ApprovalStatus.EXPIRED, EXPIRED_BY_SYSTEM, EXPIRED_NOTE, at);
     }
 
     /**

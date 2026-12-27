@@ -18,7 +18,7 @@ import java.util.List;
  * <p><b>为什么行注释要先剥掉</b>：注释里也可能出现分号与引号，
  * 不剥掉就会被误认为字符串起点，导致后续切分全乱。
  */
-final class MigrationScriptSplitter {
+public final class MigrationScriptSplitter {
 
     private MigrationScriptSplitter() {
     }
@@ -29,7 +29,7 @@ final class MigrationScriptSplitter {
      * @param script 原始脚本
      * @return 非空的语句列表（不含结尾分号）
      */
-    static List<String> split(String script) {
+    public static List<String> split(String script) {
         List<String> statements = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         int index = 0;

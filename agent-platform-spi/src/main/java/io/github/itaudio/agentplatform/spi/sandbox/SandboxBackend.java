@@ -76,6 +76,51 @@ public interface SandboxBackend {
     SandboxExecution execute(SandboxIsolationKey key, String command);
 
     /**
+     * 保存当前沙箱的内存与磁盘快照并休眠 —— 后端特有动作。
+     *
+     * <p><b>为什么在契约里暴露这一动作</b>：常驻 Agent 的云端电脑
+     * 需要「空闲时释放计算资源、保留工作现场」；
+     * 快照保存后 VM 进程停止，磁盘与内存状态仍可按需恢复。
+     *
+     * <p>不支持快照的后端用 {@link #supportsSnapshot()} 如实声明 {@code false}，
+     * 调用方不得假定本动作一定可用。
+     *
+     * @param key 隔离标识（含会话维度）；不可为 {@code null}
+     * @throws SandboxBackendException 后端不支持快照或保存失败时抛出
+     */
+    default void suspend(SandboxIsolationKey key) {
+        throw new SandboxBackendException(
+                "后端 " + id() + " 不支持快照休眠: " + key.compositeId());
+    }
+
+    /**
+     * 从最近一次快照恢复沙箱并唤醒 —— 后端特有动作。
+     *
+     * <p><b>恢复后工作现场不变</b>：快照之前写入的工作目录文件与执行状态
+     * 在唤醒后仍可见，因此「重建计算环境」不会丢失任务进度。
+     *
+     * @param key 隔离标识（含会话维度）；不可为 {@code null}
+     * @throws SandboxBackendException 后端不支持快照或恢复失败时抛出
+     */
+    default void resume(SandboxIsolationKey key) {
+        throw new SandboxBackendException(
+                "后端 " + id() + " 不支持快照唤醒: " + key.compositeId());
+    }
+
+    /**
+     * 声明本后端是否真实支持快照休眠 / 唤醒。
+     *
+     * <p><b>为什么要显式声明</b>：调用方据此决定是否启用
+     * {@code idleTimeoutSeconds} 的快照休眠策略；
+     * 谎称支持会让空闲回收静默退化为「直接销毁」。
+     *
+     * @return 支持快照时返回 {@code true}
+     */
+    default boolean supportsSnapshot() {
+        return false;
+    }
+
+    /**
      * 回收一个沙箱实例 —— 终止其中的一切并释放资源。
      *
      * <p>spec 要求「超时后该次执行被终止且沙箱资源被回收」，

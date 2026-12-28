@@ -211,7 +211,9 @@ final class SpecStructure {
                     "compaction",
                     false,
                     Field.scalar("triggerMessages", false, "Integer"),
-                    Field.scalar("keepMessages", false, "Integer")));
+                    Field.scalar("keepMessages", false, "Integer"),
+                    Field.scalar("triggerTokens", false, "Integer"),
+                    Field.scalar("keepRecentUserMessages", false, "Integer")));
 
     private SpecStructure() {
     }

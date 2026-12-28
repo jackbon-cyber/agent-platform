@@ -5,42 +5,25 @@ import io.github.itaudio.agentplatform.spi.sandbox.SandboxIsolationKey;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
 /**
- * 宿主目录型文件访问 —— 工作目录被<b>绑定挂载</b>进执行环境时使用。
+ * 沙箱后端通用的宿主目录型文件访问。
  *
- * <p><b>适用前提</b>：沙箱的工作目录在宿主文件系统上<b>真实可见</b>
- * （例如容器化后端的 {@code --mount type=bind}）。
- * 此时宿主可以直接读写该目录下的文件，无需经执行环境的中转。
+ * <p><b>什么时候复用本类</b>：沙箱的工作目录在宿主文件系统上<b>真实可见</b>
+ * （容器后端的绑定挂载、microVM 后端的共享工作目录都是这种形态）。
+ * 此时宿主可直接读写工作目录，无需经远端命令中转。
  *
- * <p><b>不适用于编排集群</b>：Pod 内的 {@code emptyDir} 工作卷
- * <b>不存在于宿主文件系统上</b> —— 用本实现去读它只会读到宿主上一个
- * 永远为空的同名前缀目录，从而让产物投递<b>静默失效</b>。
- * 集群侧必须用 {@link RemoteExecFileAccess}。
+ * <p><b>什么时候不能用本类</b>：工作目录只存在于远端执行环境内部
+ * （例如编排集群 Pod 内的 {@code emptyDir}）——
+ * 必须用 {@link RemoteExecFileAccess} 经 {@code kubectl exec} 完成，
+ * 否则产物投递会静默失效。
  *
- * <p><b>路径语义</b>：入参是<b>已校验并归一化的工作目录内相对路径</b>
- * （见 {@code AbstractSandboxBackend.guardInsideWorkspace}）。
- * 本实现把它挂到本沙箱<b>独占</b>的宿主工作目录之下。
- * 即使入参被绕过校验，本实现仍会再做一次
- * {@code resolve + normalize + startsWith} 复核 ——
- * <b>纵深防御</b>：安全边界不依赖单一防线。
- *
- * <p><b>边界判定是两层，不是一层</b>：
- * <ol>
- *   <li><b>词法层</b>（{@code resolve + normalize + startsWith}）——
- *       拦的是<b>显式</b>的路径穿越（{@code ../}、绝对路径）；</li>
- *   <li><b>真实路径层</b>（{@code toRealPath()}）——
- *       拦的是<b>隐式</b>的链接越界：路径段名完全合法，
- *       但它是一个指向工作目录之外的符号链接。</li>
- * </ol>
- * 只做词法校验会漏掉第二类 —— 词法视角下 {@code link.txt} 就是工作目录里的一个普通文件，
- * 而它<b>真实</b>指向哪里，词法根本看不见。
- * 宿主侧有链接可解析，因此真实路径层<b>只在本实现内</b>落地；
- * 集群侧（Pod 内文件系统）宿主无从解析，其链接隔离由 Pod 边界承担。
+ * <p><b>路径语义</b>：入参是已由后端骨架校验并归一化的工作目录内相对路径。
+ * 本实现仍会做 {@code resolve + normalize + startsWith} 与真实路径复核，
+ * 作为纵深防御的第二道防线。
  */
 public final class HostDirectoryFileAccess implements SandboxFileAccess {
 
@@ -65,11 +48,34 @@ public final class HostDirectoryFileAccess implements SandboxFileAccess {
      * @throws IllegalArgumentException 参数非法时抛出
      */
     public HostDirectoryFileAccess(String workspacePrefix) {
+        this(workspacePrefix, Path.of(System.getProperty("java.io.tmpdir")));
+    }
+
+    /**
+     * 以指定前缀与根目录创建宿主目录型文件访问。
+     *
+     * <p><b>为什么要允许指定根目录</b>：microVM 后端把工作目录放在
+     * 后端自己管理的持久目录中，而不是 {@code java.io.tmpdir}。
+     * 复用本类而非复制一份路径逻辑，才能让「什么路径危险」
+     * 在宿主目录型后端之间仍然只有一处定义。
+     *
+     * @param workspacePrefix 工作目录名前缀；不可为空白
+     * @param rootDirectory   工作目录的根目录；不可为 {@code null}
+     * @throws IllegalArgumentException 参数非法时抛出
+     */
+    public HostDirectoryFileAccess(String workspacePrefix, Path rootDirectory) {
         if (workspacePrefix == null || workspacePrefix.isBlank()) {
             throw new IllegalArgumentException("工作目录名前缀不能为空");
         }
+        if (rootDirectory == null) {
+            throw new IllegalArgumentException("工作目录根目录不能为空");
+        }
         this.workspacePrefix = workspacePrefix;
+        this.rootDirectory = rootDirectory;
     }
+
+    /** 工作目录根目录。 */
+    private final Path rootDirectory;
 
     @Override
     public List<String> listFiles(SandboxIsolationKey key) {
@@ -118,7 +124,7 @@ public final class HostDirectoryFileAccess implements SandboxFileAccess {
             if (destination.getParent() != null) {
                 Files.createDirectories(destination.getParent());
             }
-            Files.copy(source, destination, StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(source, destination, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException exception) {
             throw new SandboxBackend.SandboxBackendException(
                     "产物投递失败（来源 " + key.compositeId() + "，目标 " + target + "）: "
@@ -269,7 +275,7 @@ public final class HostDirectoryFileAccess implements SandboxFileAccess {
      * @return 工作目录路径
      */
     private Path workspaceOf(SandboxIsolationKey key) {
-        return Path.of(System.getProperty("java.io.tmpdir"))
+        return rootDirectory
                 .resolve(workspacePrefix + key.compositeId().replace('/', '-'));
     }
 

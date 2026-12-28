@@ -47,6 +47,10 @@ public final class FileEvalDatasetAdapter implements EvalDatasetPort {
     /** 数据集文件扩展名。 */
     public static final String DATASET_FILE_SUFFIX = ".jsonl";
 
+    /** 元数据块中字符串键值对的扫描模式。 */
+    private static final java.util.regex.Pattern JSON_SENSITIVE_FIELD =
+            java.util.regex.Pattern.compile("\"([A-Za-z0-9_.-]+)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+
     /** 数据集目录。 */
     private final Path datasetDirectory;
 
@@ -139,6 +143,102 @@ public final class FileEvalDatasetAdapter implements EvalDatasetPort {
         return List.copyOf(versions);
     }
 
+    @Override
+    public void save(EvalDataset dataset) {
+        if (dataset == null) {
+            throw new EvalDatasetException("评估数据集不能为空");
+        }
+        try {
+            Files.createDirectories(datasetDirectory);
+        } catch (IOException exception) {
+            throw new EvalDatasetException(
+                    "文件评估数据集适配器 " + id() + " 创建数据集目录失败: " + datasetDirectory,
+                    exception);
+        }
+        Path file = datasetDirectory.resolve(dataset.version() + DATASET_FILE_SUFFIX);
+        // 先读入既有样本再按标识合并：保证失败沉淀不丢失此前已审定的样本。
+        Map<String, String> merged = new LinkedHashMap<>();
+        if (Files.isRegularFile(file)) {
+            List<String> existingLines;
+            try {
+                existingLines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            } catch (IOException exception) {
+                throw new EvalDatasetException(
+                        "文件评估数据集适配器 " + id() + " 读取既有数据集失败: " + file, exception);
+            }
+            for (String line : existingLines) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                String id = readString(trimmed, "id");
+                if (id != null && !id.isBlank()) {
+                    merged.putIfAbsent(id, trimmed);
+                }
+            }
+        }
+        for (EvalSample sample : dataset.sampleList()) {
+            merged.putIfAbsent(sample.sampleId(), formatSample(sample));
+        }
+        List<String> lines = new ArrayList<>(merged.values());
+        Path temp = datasetDirectory.resolve(dataset.version() + ".tmp");
+        try {
+            Files.write(temp, lines, StandardCharsets.UTF_8);
+            try {
+                Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
+                // 文件系统不支持原子替换时退化为覆盖移动，避免数据集写入半截文件。
+                Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(temp);
+            }
+        } catch (IOException exception) {
+            throw new EvalDatasetException(
+                    "文件评估数据集适配器 " + id() + " 写入数据集失败: " + file, exception);
+        }
+    }
+
+    /**
+     * 把评估样本序列化为 JSONL 行。
+     *
+     * @param sample 评估样本
+     * @return JSONL 文本行
+     */
+    private static String formatSample(EvalSample sample) {
+        StringBuilder line = new StringBuilder();
+        line.append("{\"id\":\"").append(escape(sample.sampleId())).append('"');
+        line.append(",\"input\":\"").append(escape(sample.input())).append('"');
+        if (sample.expected() != null) {
+            line.append(",\"expected\":\"").append(escape(sample.expected())).append('"');
+        }
+        if (!sample.metadata().isEmpty()) {
+            line.append(",\"metadata\":{");
+            boolean first = true;
+            for (Map.Entry<String, String> entry : sample.metadata().entrySet()) {
+                if (!first) {
+                    line.append(',');
+                }
+                first = false;
+                line.append('"').append(escape(entry.getKey())).append("\":\"")
+                        .append(escape(entry.getValue())).append('"');
+            }
+            line.append('}');
+        }
+        return line.append('}').toString();
+    }
+
+    /**
+     * JSON 字符串转义。
+     *
+     * @param value 原文
+     * @return 转义后文本
+     */
+    private static String escape(String value) {
+        return value.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\r", "\\r");
+    }
+
     /**
      * 解析版本号中的数字部分。
      *
@@ -195,7 +295,46 @@ public final class FileEvalDatasetAdapter implements EvalDatasetPort {
         if (tag != null && !tag.isBlank()) {
             metadata.put("tag", tag);
         }
+        String metadataBlock = readObject(line, "metadata");
+        if (metadataBlock != null) {
+            java.util.regex.Matcher matcher = JSON_SENSITIVE_FIELD.matcher(metadataBlock);
+            while (matcher.find()) {
+                metadata.put(matcher.group(1), matcher.group(2)
+                        .replace("\\n", "\n").replace("\\r", "\r")
+                        .replace("\\\"", "\"").replace("\\\\", "\\"));
+            }
+        }
         return new EvalSample(sampleId, input, expected, metadata);
+    }
+
+    /** 读取 JSON 中指定键的嵌套对象文本。 */
+    private static String readObject(String json, String key) {
+        String marker = "\"" + key + "\"";
+        int keyIndex = json.indexOf(marker);
+        if (keyIndex < 0) {
+            return null;
+        }
+        int colonIndex = json.indexOf(':', keyIndex + marker.length());
+        if (colonIndex < 0) {
+            return null;
+        }
+        int start = json.indexOf('{', colonIndex);
+        if (start < 0) {
+            return null;
+        }
+        int depth = 0;
+        for (int index = start; index < json.length(); index++) {
+            char character = json.charAt(index);
+            if (character == '{') {
+                depth++;
+            } else if (character == '}') {
+                depth--;
+                if (depth == 0) {
+                    return json.substring(start, index + 1);
+                }
+            }
+        }
+        return null;
     }
 
     /**

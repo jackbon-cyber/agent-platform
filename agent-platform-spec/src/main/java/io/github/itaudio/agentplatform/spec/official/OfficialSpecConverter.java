@@ -121,7 +121,9 @@ public final class OfficialSpecConverter {
         if (official.compaction() != null) {
             compaction = new CompactionSpec(
                     official.compaction().triggerMessages(),
-                    official.compaction().keepMessages());
+                    official.compaction().keepMessages(),
+                    official.compaction().triggerTokens(),
+                    official.compaction().keepRecentUserMessages());
         }
 
         // ⑧ 提示词 —— 正文原样保留为内联系统提示词。

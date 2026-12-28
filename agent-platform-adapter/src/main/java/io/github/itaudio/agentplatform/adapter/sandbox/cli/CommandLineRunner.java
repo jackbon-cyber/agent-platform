@@ -41,6 +41,12 @@ public class CommandLineRunner {
     /** 单次命令的默认超时。 */
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(60);
 
+    /** 进程结束后等待输出排空的宽限时间。 */
+    private static final Duration DRAIN_TIMEOUT = Duration.ofSeconds(2);
+
+    /** 超时使用的退出码（沿用 GNU timeout 的 124 约定，保持非负）。 */
+    private static final int TIMEOUT_EXIT_CODE = 124;
+
     /** 命令执行结果。 */
     public record Result(int exitCode, String output, boolean timedOut) {
 
@@ -68,23 +74,7 @@ public class CommandLineRunner {
         }
         Duration effectiveTimeout = timeout == null ? DEFAULT_TIMEOUT : timeout;
         Process process = startProcess(command);
-        String output = readOutput(process);
-        boolean finished;
-        try {
-            finished = process.waitFor(effectiveTimeout.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            process.destroyForcibly();
-            throw new IOException("命令执行被中断: " + String.join(" ", command), exception);
-        }
-        if (!finished) {
-            // 超时 → 强制终止进程。
-            // 退出码用 124（GNU timeout 对超时的约定），保持非负 ——
-            // 上层的执行结果契约要求退出码非负，超时由 timedOut 标志承载。
-            process.destroyForcibly();
-            return new Result(124, output, true);
-        }
-        return new Result(process.exitValue(), output, false);
+        return collectResult(process, command, effectiveTimeout, null);
     }
 
     /**
@@ -102,29 +92,7 @@ public class CommandLineRunner {
         }
         Duration effectiveTimeout = timeout == null ? DEFAULT_TIMEOUT : timeout;
         Process process = startProcess(command);
-        try (java.io.OutputStream output = process.getOutputStream()) {
-            if (stdin != null) {
-                output.write(stdin.getBytes(StandardCharsets.UTF_8));
-            }
-            output.flush();
-        } catch (IOException exception) {
-            process.destroyForcibly();
-            throw exception;
-        }
-        String output = readOutput(process);
-        boolean finished;
-        try {
-            finished = process.waitFor(effectiveTimeout.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            process.destroyForcibly();
-            throw new IOException("命令执行被中断: " + String.join(" ", command), exception);
-        }
-        if (!finished) {
-            process.destroyForcibly();
-            return new Result(124, output, true);
-        }
-        return new Result(process.exitValue(), output, false);
+        return collectResult(process, command, effectiveTimeout, stdin);
     }
 
     /**
@@ -145,25 +113,111 @@ public class CommandLineRunner {
     }
 
     /**
-     * 读取进程的合并输出。
+     * 在总超时预算内读取合并输出并等待进程结束。
      *
-     * <p>由于启动时已合并 stderr 与 stdout，此处只需读取单一数据流 —
-     * 一次读到 EOF 即拿到全部输出，不会与子进程互相等待。
+     * <p><b>为什么必须把读取也纳入超时</b>：若先无期限地读到 EOF 再 {@code waitFor(timeout)}，
+     * 当子进程挂起且不关闭输出流（如 docker daemon 半死、kubectl 网络黑洞）时，
+     * 父进程会一直卡在 {@code read} 上，<b>超时机制根本没机会执行</b>。
+     * 这里用后台读取线程 + 有界等待，超时即强制销毁进程并回收读取线程。
      *
-     * @param process 进程
-     * @return 输出文本
-     * @throws IOException 读取失败时抛出
+     * @param process   已启动的进程
+     * @param command   命令及参数（用于诊断信息）
+     * @param timeout   总超时
+     * @param stdin     标准输入；{@code null} 表示不写
+     * @return 执行结果
+     * @throws IOException 进程无法启动或读取失败时抛出
      */
-    private static String readOutput(Process process) throws IOException {
+    private static Result collectResult(
+            Process process, List<String> command, Duration timeout, String stdin) throws IOException {
+        // 若提供标准输入，先写入并关闭；子进程挂起不读 stdin 时同样受总超时约束。
+        if (stdin != null) {
+            try (java.io.OutputStream stream = process.getOutputStream()) {
+                stream.write(stdin.getBytes(StandardCharsets.UTF_8));
+                stream.flush();
+            } catch (IOException exception) {
+                process.destroyForcibly();
+                throw exception;
+            }
+        } else {
+            process.getOutputStream().close();
+        }
+
+        // 用独立守护线程消费合并流，使父线程可以对「读 + 等」整体设硬截止。
         StringBuilder builder = new StringBuilder();
-        try (InputStream stream = process.getInputStream()) {
-            byte[] buffer = new byte[4096];
-            int read;
-            while ((read = stream.read(buffer)) >= 0) {
-                builder.append(new String(buffer, 0, read, StandardCharsets.UTF_8));
+        Thread reader = new Thread(() -> readOutput(process.getInputStream(), builder),
+                "command-line-runner-output");
+        reader.setDaemon(true);
+        reader.start();
+
+        boolean finished = false;
+        try {
+            long remainingNanos = timeout.toNanos();
+            long deadline = System.nanoTime() + remainingNanos;
+            while (true) {
+                finished = process.waitFor(Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos)),
+                        TimeUnit.MILLISECONDS);
+                if (finished) {
+                    break;
+                }
+                remainingNanos = deadline - System.nanoTime();
+                if (remainingNanos <= 0L) {
+                    break;
+                }
+            }
+            // 进程已结束但输出管道仍有残余时，给读取线程一个短暂的排空窗口。
+            if (finished) {
+                reader.join(DRAIN_TIMEOUT.toMillis());
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            process.destroyForcibly();
+            throw new IOException("命令执行被中断: " + String.join(" ", command), exception);
+        } finally {
+            if (!finished) {
+                // 超时 → 强制终止进程，同时关闭输入流以解除读取线程的阻塞。
+                process.destroyForcibly();
+                try {
+                    process.getInputStream().close();
+                } catch (IOException ignored) {
+                    // 进程销毁后流可能已关闭，无需额外处理。
+                }
+                reader.interrupt();
             }
         }
-        return builder.toString();
+        synchronized (builder) {
+            String output = builder.toString();
+            if (!finished) {
+                return new Result(TIMEOUT_EXIT_CODE, output, true);
+            }
+            return new Result(process.exitValue(), output, false);
+        }
+    }
+
+    /**
+     * 在后台消费进程的合并输出流。
+     *
+     * <p>由于启动时已合并 stderr 与 stdout，此处只需读取单一数据流。
+     * 读取在独立线程进行，使父线程能对「等待 + 读取」整体施加超时；
+     * 进程被强制销毁时关闭管道会使此线程正常退出。
+     *
+     * @param stream  合并输出流
+     * @param builder 输出缓冲区
+     */
+    private static void readOutput(InputStream stream, StringBuilder builder) {
+        try (InputStream input = stream) {
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = input.read(buffer)) >= 0) {
+                synchronized (builder) {
+                    synchronized (builder) {
+                    builder.append(new String(buffer, 0, read, StandardCharsets.UTF_8));
+                }
+                }
+            }
+        } catch (IOException exception) {
+            // 进程被强制销毁时关闭管道属于预期（可能反复触发），不覆盖线程中断状态。
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**

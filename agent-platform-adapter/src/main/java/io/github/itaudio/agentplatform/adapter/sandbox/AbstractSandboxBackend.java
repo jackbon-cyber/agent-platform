@@ -170,6 +170,17 @@ public abstract class AbstractSandboxBackend implements SandboxBackend {
     @Override
     public abstract boolean available();
 
+    /**
+     * 创建阶段的独立超时预算（秒）。
+     *
+     * <p><b>为什么不能复用 {@link SandboxPolicy#timeoutSeconds()}</b>：
+     * 那是<b>单条命令的执行超时</b>，可能短至 1~5 秒；
+     * 而创建沙箱（拉取镜像 / 启动容器或虚机）在容器运行时上常需数十秒。
+     * 若用执行超时约束创建，CLI 会在容器尚未启动完成时被强杀，
+     * 留下 {@code Created} 状态的孤儿容器，且报错输出为空、极难诊断。
+     */
+    private static final Duration CREATE_TIMEOUT = Duration.ofSeconds(60);
+
     @Override
     public final SandboxInstance create(
             SandboxIsolationKey key, String image, SandboxPolicy policy) {
@@ -180,7 +191,12 @@ public abstract class AbstractSandboxBackend implements SandboxBackend {
         if (policy == null) {
             throw new IllegalArgumentException("沙箱策略不能为空");
         }
-        createBackend(key, image, policy, Duration.ofSeconds(policy.timeoutSeconds()));
+        // 创建超时与执行超时解耦 —— 创建预算至少覆盖创建阶段本身，
+        // 且不得短于执行超时，避免长命令的场景下创建阶段先超时。
+        Duration creationBudget = CREATE_TIMEOUT.compareTo(Duration.ofSeconds(policy.timeoutSeconds())) >= 0
+                ? CREATE_TIMEOUT
+                : Duration.ofSeconds(policy.timeoutSeconds());
+        createBackend(key, image, policy, creationBudget);
         // 登记创建时生效的策略 —— 执行阶段的超时上限由它决定。
         policies.put(key, policy);
         return new SandboxInstance(key, image, id());

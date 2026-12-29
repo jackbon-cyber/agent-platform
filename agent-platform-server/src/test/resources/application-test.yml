@@ -1,6 +1,8 @@
-# 测试用配置：固定的凭据加密密钥，保证同一进程内的密文可解。
+# 阶段 3 测试用配置：固定的签名密钥与凭据加密密钥，保证同一进程内可验签、可解密。
 agent-platform:
   tenant-id: default
   session-turn-wait-millis: 2000
   session-event-replay-limit: 256
   credential-key-id: test-key
+  security:
+    hmac-key: phase3-acceptance-hmac-key

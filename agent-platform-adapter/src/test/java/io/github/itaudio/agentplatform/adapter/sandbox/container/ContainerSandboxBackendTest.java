@@ -32,11 +32,22 @@ class ContainerSandboxBackendTest {
 
     /** 以指定隔离模式构造一份策略。 */
     private static SandboxPolicy policy(SandboxPolicy.Isolation isolation) {
+        return policyWithTimeout(45, isolation);
+    }
+
+    /** 以指定执行超时构造一份 CONTAINER 隔离策略。 */
+    private static SandboxPolicy policyWithTimeout(int timeoutSeconds) {
+        return policyWithTimeout(timeoutSeconds, SandboxPolicy.Isolation.CONTAINER);
+    }
+
+    /** 以指定执行超时与隔离模式构造一份策略。 */
+    private static SandboxPolicy policyWithTimeout(
+            int timeoutSeconds, SandboxPolicy.Isolation isolation) {
         return new SandboxPolicy(
                 2.0d,
                 1024,
                 2048,
-                45,
+                timeoutSeconds,
                 0,
                 isolation,
                 Set.of("registry.example.com/team/app:1.0"),
@@ -51,6 +62,9 @@ class ContainerSandboxBackendTest {
         /** 记录的命令列表。 */
         private final List<List<String>> commands = new ArrayList<>();
 
+        /** 记录的超时列表。 */
+        private final List<java.time.Duration> timeouts = new ArrayList<>();
+
         /** 预设的执行结果。 */
         private CommandLineRunner.Result result =
                 new CommandLineRunner.Result(0, "container-id", false);
@@ -58,6 +72,7 @@ class ContainerSandboxBackendTest {
         @Override
         public Result run(List<String> command, java.time.Duration timeout) throws IOException {
             commands.add(List.copyOf(command));
+            timeouts.add(timeout);
             return result;
         }
 
@@ -65,12 +80,18 @@ class ContainerSandboxBackendTest {
         public Result runWithInput(
                 List<String> command, String stdin, java.time.Duration timeout) throws IOException {
             commands.add(List.copyOf(command));
+            timeouts.add(timeout);
             return result;
         }
 
         /** 返回最近一条命令。 */
         List<String> lastCommand() {
             return commands.get(commands.size() - 1);
+        }
+
+        /** 返回最近一次调用使用的超时。 */
+        java.time.Duration lastTimeout() {
+            return timeouts.get(timeouts.size() - 1);
         }
     }
 
@@ -101,6 +122,45 @@ class ContainerSandboxBackendTest {
                     assertThat(argument).contains("session-1");
                     assertThat(argument).contains("sandbox-1");
                 });
+    }
+
+    @Test
+    @DisplayName("5.8 容器保活时长覆盖启动宽限与执行超时 —— 短超时下容器不得提前退出")
+    void containerLifetimeCoversStartupGraceAndExecutionTimeout() {
+        RecordingRunner runner = new RecordingRunner();
+        ContainerSandboxBackend backend = new ContainerSandboxBackend(runner, () -> true);
+        SandboxIsolationKey key = new SandboxIsolationKey("session-1", "sandbox-1");
+
+        // 短执行超时（5s）：保活时长必须留出启动宽限，否则 create → start 期间容器就退出。
+        backend.create(key, "registry.example.com/team/app:1.0", policyWithTimeout(5));
+        assertThat(runner.lastCommand())
+                .as("短超时下保活时长必须大于执行超时，留出启动宽限")
+                .endsWith("sleep", "300");
+
+        // 长执行超时（600s）：保活时长不得短于单次执行超时，否则命令执行到一半容器先退出。
+        backend.destroy(key);
+        backend.create(key, "registry.example.com/team/app:1.0", policyWithTimeout(600));
+        assertThat(runner.lastCommand())
+                .as("长超时下保活时长必须覆盖执行超时")
+                .endsWith("sleep", "600");
+    }
+
+    @Test
+    @DisplayName("5.8 创建超时与执行超时解耦 —— 短执行超时不得掐断容器启动")
+    void creationBudgetIsIndependentFromExecutionTimeout() {
+        RecordingRunner runner = new RecordingRunner();
+        ContainerSandboxBackend backend = new ContainerSandboxBackend(runner, () -> true);
+        SandboxIsolationKey key = new SandboxIsolationKey("session-1", "sandbox-1");
+
+        backend.create(key, "registry.example.com/team/app:1.0", policyWithTimeout(5));
+        assertThat(runner.lastTimeout())
+                .as("执行超时仅 5s 时，创建阶段必须仍有足够的启动预算")
+                .isGreaterThanOrEqualTo(java.time.Duration.ofSeconds(60));
+
+        backend.execute(key, "sleep 60");
+        assertThat(runner.lastTimeout())
+                .as("执行阶段仍按策略的执行超时约束")
+                .isEqualTo(java.time.Duration.ofSeconds(5));
     }
 
     @Test

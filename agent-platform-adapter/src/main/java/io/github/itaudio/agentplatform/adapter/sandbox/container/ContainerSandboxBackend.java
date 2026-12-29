@@ -54,6 +54,17 @@ public final class ContainerSandboxBackend extends AbstractSandboxBackend {
     /** 容器名前缀。 */
     private static final String CONTAINER_PREFIX = "agent-sandbox-";
 
+    /**
+     * 容器保活时长的最小宽限（秒）。
+     *
+     * <p><b>为什么需要它</b>：{@code docker run -d ... sleep N} 的 {@code N}
+     * 若直接取策略的执行超时，短超时（如 5 秒）下容器可能在
+     * {@code create → start} 尚未完成时便自行退出，使创建命令返回空错误。
+     * 因此保活时长必须留出启动宽限，且不得短于单次执行超时，
+     * 避免长命令执行到一半容器先退出。
+     */
+    private static final int MIN_CONTAINER_LIFETIME_SECONDS = 300;
+
     /** 命令行调用器。 */
     private final CommandLineRunner runner;
 
@@ -156,7 +167,9 @@ public final class ContainerSandboxBackend extends AbstractSandboxBackend {
         }
         command.add(image);
         command.add("sleep");
-        command.add(String.valueOf(policy.timeoutSeconds()));
+        // 容器保活时长 = max(最小启动宽限, 执行超时)，避免短超时下容器在 start 完成前退出，
+        // 也避免长命令执行到一半容器先退出。
+        command.add(String.valueOf(Math.max(MIN_CONTAINER_LIFETIME_SECONDS, policy.timeoutSeconds())));
 
         CommandLineRunner.Result result = execute(command, timeout);
         if (!result.succeeded()) {

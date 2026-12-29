@@ -33,6 +33,12 @@ public record ApiError(String code, String message, String target, Instant at) {
     /** 内部错误。 */
     public static final String CODE_INTERNAL = "INTERNAL_ERROR";
 
+    /** 身份令牌缺失或签名无效（401）。 */
+    public static final String CODE_UNAUTHORIZED = "UNAUTHORIZED";
+
+    /** 角色或租户无权执行（403）。 */
+    public static final String CODE_PERMISSION_DENIED = "PERMISSION_DENIED";
+
     /**
      * 构造错误响应体。
      *

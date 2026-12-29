@@ -18,6 +18,9 @@ agent-platform:
   credential-key: ${AGENT_PLATFORM_CREDENTIAL_KEY:}
   # 凭据加密密钥标识：密钥轮换后凭据仍带旧的标识，不会被误用新密钥解开。
   credential-key-id: ${AGENT_PLATFORM_CREDENTIAL_KEY_ID:default-key}
+  security:
+    # 阶段 3 HTTP 执行入口 HMAC-SHA256 签名密钥；留空即拒绝启动（fail-closed）。
+    hmac-key: ${AGENT_PLATFORM_HMAC_KEY:}
   # 部署单元 profile：决定 17 层如何切分为可独立部署的进程边界。
   #   default        —— 合并为四个部署单元（gateway / agent-runtime / platform-support / knowledge-memory）
   #   layer-by-layer —— 逐层独立部署（架构前提已就位，完整装配配置顺延）

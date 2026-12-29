@@ -51,9 +51,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/agents")
 public final class AgentInvocationController {
 
-    /** 六级上下文压缩引擎尚未实现的如实说明。 */
+    /** 六级上下文压缩引擎已实现的如实说明（证据中不再宣称未实现）。 */
     private static final String COMPACTION_ENGINE_STATUS =
-            "SPEC_AND_POLICY_ONLY_SIX_LEVEL_COMPACTION_NOT_IMPLEMENTED";
+            "SIX_LEVEL_COMPACTION_IMPLEMENTED";
 
     /** 恢复扫描默认关闭的说明。 */
     private static final String RECOVERY_SCAN_UNAVAILABLE = "RECOVERY_SCAN_NOT_ENABLED";
@@ -336,6 +336,10 @@ public final class AgentInvocationController {
                 .map(published -> AgentSpecParser.parse(published.specYaml()))
                 .orElse(null);
         Map<String, Object> compaction = new LinkedHashMap<>();
+        // 六级压缩引擎已实现：证据如实报告引擎与级别，不再宣称未实现。
+        compaction.put("engine", "PressureGatedSixLevelCompactor");
+        compaction.put("maxLevel", 6);
+        compaction.put("implemented", true);
         if (spec != null && spec.compaction() != null) {
             compaction.put("triggerMessages", spec.compaction().triggerMessages());
             compaction.put("keepMessages", spec.compaction().keepMessages());
@@ -357,7 +361,7 @@ public final class AgentInvocationController {
                 "", "", agentName, version, null, modelProvider,
                 compaction, recovery,
                 auditService.search(null, agentName, AuditAction.TOOL_INVOKED, null, null).size(),
-                List.of(COMPACTION_ENGINE_STATUS), List.of());
+                List.of(), List.of());
     }
 
     /** 调用请求体 —— 租户与主体由服务端签名声明覆盖，请求体字段仅作兼容占位。 */

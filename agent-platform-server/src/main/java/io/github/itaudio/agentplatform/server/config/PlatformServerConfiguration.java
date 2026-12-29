@@ -5,9 +5,18 @@ import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiring;
 import io.github.itaudio.agentplatform.core.capability.DefaultCapabilityWiringOptions;
 import io.github.itaudio.agentplatform.core.capability.port.CapabilitySideTargets;
 import io.github.itaudio.agentplatform.core.registry.DefaultCapabilityRegistry;
+import io.github.itaudio.agentplatform.adapter.eval.local.LocalEvalDatasetAdapter;
+import io.github.itaudio.agentplatform.adapter.eval.local.RuleEvalJudgeAdapter;
 import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryApprovalStore;
 import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutionStore;
 import io.github.itaudio.agentplatform.adapter.execution.memory.InMemoryExecutionUnitAdapter;
+import io.github.itaudio.agentplatform.adapter.execution.postgres.PgApprovalStore;
+import io.github.itaudio.agentplatform.adapter.governance.jdbc.JdbcAuditEventStore;
+import io.github.itaudio.agentplatform.adapter.governance.jdbc.JdbcCredentialStore;
+import io.github.itaudio.agentplatform.adapter.memory.pgvector.PgVectorLongTermStore;
+import io.github.itaudio.agentplatform.server.service.EvalRunService;
+import io.github.itaudio.agentplatform.spi.eval.EvalDatasetPort;
+import io.github.itaudio.agentplatform.spi.eval.EvalJudgePort;
 import io.github.itaudio.agentplatform.core.port.DefaultPortRegistry;
 import io.github.itaudio.agentplatform.core.port.PortResolver;
 import io.github.itaudio.agentplatform.runtime.recovery.RecoveryScanScheduler;
@@ -55,6 +64,8 @@ import io.github.itaudio.agentplatform.spi.governance.store.AgentVersionStore;
 import io.github.itaudio.agentplatform.spi.governance.store.AuditEventStore;
 import io.github.itaudio.agentplatform.spi.governance.store.CredentialStore;
 import io.github.itaudio.agentplatform.spi.governance.store.SessionEventStore;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.util.Base64;
 import java.util.List;
@@ -79,7 +90,8 @@ import org.springframework.context.annotation.Primary;
  * 切到多租户时换掉它，业务代码不动。
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({PlatformServerProperties.class, AlwaysOnStorageProperties.class})
+@EnableConfigurationProperties({PlatformServerProperties.class, AlwaysOnStorageProperties.class,
+        GovernancePersistenceProperties.class})
 @Import({AlwaysOnStorageConfiguration.class, AlwaysOnP1Configuration.class})
 public class PlatformServerConfiguration {
 
@@ -177,7 +189,11 @@ public class PlatformServerConfiguration {
      * @return 审计事件存储
      */
     @Bean
-    public AuditEventStore auditEventStore(TenantFilter tenantFilter) {
+    public AuditEventStore auditEventStore(GovernancePersistenceProperties properties,
+            TenantFilter tenantFilter, TenantResolver tenantResolver) {
+        if (properties.jdbcConfigured()) {
+            return new JdbcAuditEventStore(provider(properties), tenantResolver);
+        }
         return new InMemoryAuditEventStore(tenantFilter);
     }
 
@@ -229,7 +245,11 @@ public class PlatformServerConfiguration {
      * @return 凭据存储
      */
     @Bean
-    public CredentialStore credentialStore(TenantFilter tenantFilter, CredentialCipher cipher) {
+    public CredentialStore credentialStore(GovernancePersistenceProperties properties,
+            TenantFilter tenantFilter, TenantResolver tenantResolver, CredentialCipher cipher) {
+        if (properties.jdbcConfigured()) {
+            return new JdbcCredentialStore(provider(properties), tenantResolver, cipher);
+        }
         return new InMemoryCredentialStore(tenantFilter, cipher);
     }
 
@@ -300,7 +320,11 @@ public class PlatformServerConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean(ApprovalStore.class)
-    public ApprovalStore approvalStore(TenantResolver tenantResolver) {
+    public ApprovalStore approvalStore(GovernancePersistenceProperties properties,
+            TenantResolver tenantResolver) {
+        if (properties.jdbcConfigured()) {
+            return new PgApprovalStore(provider(properties), tenantResolver);
+        }
         return new InMemoryApprovalStore(tenantResolver::currentTenant);
     }
 
@@ -725,5 +749,72 @@ public class PlatformServerConfiguration {
     @Primary
     public AgentHandleCache agentHandleCache(AgentRuntime agentRuntime) {
         return agentRuntime;
+    }
+
+    /**
+     * 评估数据集端口 —— 默认装配本地实现（能力声明如实标注降级）。
+     *
+     * <p>为什么默认装配而非可选：评估入口若依赖可选 Bean，
+     * 生产路径永远没有评估;降级实现本就是为「无外部依赖也能跑」设计的。
+     *
+     * @return 数据集端口
+     */
+    @Bean
+    @ConditionalOnMissingBean(EvalDatasetPort.class)
+    public EvalDatasetPort evalDatasetPort() {
+        return new LocalEvalDatasetAdapter();
+    }
+
+    /**
+     * 评估判定器端口 —— 默认装配规则判定器（能力声明如实标注降级）。
+     *
+     * @return 判定器端口
+     */
+    @Bean
+    @ConditionalOnMissingBean(EvalJudgePort.class)
+    public EvalJudgePort evalJudgePort() {
+        return new RuleEvalJudgeAdapter();
+    }
+
+    /**
+     * 评估运行时服务 —— 经真实 {@link AgentRuntime} 逐条产出后打分。
+     *
+     * @param datasetPort 数据集端口
+     * @param judgePort   判定器端口
+     * @param agentRuntime 运行时装配入口
+     * @return 评估服务
+     */
+    @Bean
+    public EvalRunService evalRunService(EvalDatasetPort datasetPort, EvalJudgePort judgePort,
+            AgentRuntime agentRuntime) {
+        return new EvalRunService(datasetPort, judgePort,
+                (agentName, version, sessionId, input) -> {
+                    AgentInvoker.InvocationResult result =
+                            agentRuntime.invoke(agentName, version, sessionId, input);
+                    if (result == null || !result.success()) {
+                        throw new IllegalStateException(result == null
+                                ? "智能体调用无结果: " + agentName
+                                : "智能体调用失败: " + result.error());
+                    }
+                    return result.output();
+                });
+    }
+
+    /**
+     * 构造治理存储 JDBC 连接工厂。
+     *
+     * @param properties 治理持久化配置
+     * @return 连接工厂
+     */
+    private static PgVectorLongTermStore.ConnectionProvider provider(
+            GovernancePersistenceProperties properties) {
+        return () -> {
+            try {
+                return DriverManager.getConnection(
+                        properties.jdbcUrl(), properties.username(), properties.password());
+            } catch (SQLException exception) {
+                throw new IllegalStateException("获取治理存储数据库连接失败", exception);
+            }
+        };
     }
 }

@@ -39,6 +39,12 @@ public class HarnessSecurityConfiguration implements WebMvcConfigurer {
     /** 阶段 3 执行证据路径。 */
     public static final String EVIDENCE_PATH = "/api/v1/agents/invoke/evidence/**";
 
+    /** 评估运行时路径（与执行入口同等验签）。 */
+    public static final String EVAL_PATH = "/api/v1/eval/run";
+
+    /** 评估运行时路径模式。 */
+    public static final String EVAL_SUBPATHS = "/api/v1/eval/**";
+
     /** 执行入口签名策略。 */
     private final InvocationTokenPolicy policy;
 
@@ -89,7 +95,7 @@ public class HarnessSecurityConfiguration implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(interceptor)
-                .addPathPatterns(List.of(INVOKE_SUBPATHS));
+                .addPathPatterns(List.of(INVOKE_SUBPATHS, EVAL_SUBPATHS));
     }
 
     /** 从已验签请求属性或令牌头读取租户；无有效签名时回退配置默认租户。 */

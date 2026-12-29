@@ -18,9 +18,8 @@ import org.springframework.test.context.ActiveProfiles;
  * 单元测试自己 {@code new} 出组件，永远全绿；
  * 只有从真实容器里取，才能证明部署形态下它真的在那儿。
  *
- * <p><b>本测试显式开启扫描</b>：默认关闭是另一个事实，
- * 由 {@link #disabledByDefault} 在属性层守住 ——
- * 后台线程不该因为引入依赖就悄悄跑起来。
+ * <p><b>默认开启</b>：由 {@link #disabledByDefault} 在属性层守住
+ * 「未配置即开启，显式 false 才关闭」这一部署默认。
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -50,12 +49,15 @@ class RecoveryScanWiringTest {
     }
 
     @Test
-    @DisplayName("未配置时扫描默认关闭")
+    @DisplayName("未配置时扫描默认开启，显式 false 才关闭")
     void disabledByDefault() {
         PlatformServerProperties.RecoveryScan unset =
                 new PlatformServerProperties.RecoveryScan(null, null, null);
         assertThat(unset.enabledOrDefault())
-                .as("后台线程是部署方的显式选择，不是引入依赖的副作用")
+                .as("卡住的调用若无人扫描就永远没人发现，默认必须开启")
+                .isTrue();
+        assertThat(new PlatformServerProperties.RecoveryScan(false, null, null).enabledOrDefault())
+                .as("显式关闭是部署方的选择，必须仍然有效")
                 .isFalse();
         assertThat(unset.intervalSecondsOrDefault()).isPositive();
         assertThat(unset.limitOrDefault()).isPositive();

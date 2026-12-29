@@ -32,3 +32,6 @@ application-local.yaml
 # ä¸æ˜¯é¡¹ç›®èµ„äº§ â€”â€” ä¸åº”è¿›å…¥å…¬å¼€ä»“åº“ã€‚
 .superpowers/
 .cursor/
+
+# Server ÔËĞĞÆÚÊı¾İ£¨wiki Ò³ÃæµÈÔËĞĞÊ±²úÎï£©
+agent-platform-server/data/

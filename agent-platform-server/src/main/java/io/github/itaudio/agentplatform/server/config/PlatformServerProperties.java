@@ -99,11 +99,11 @@ public record PlatformServerProperties(
     /**
      * 恢复扫描配置。
      *
-     * <p><b>默认关闭</b>：扫描会读执行事实表，在没有执行单元存储的部署里
-     * 开了也没有意义；更重要的是，后台线程应当是部署方的显式选择，
-     * 而不是引入依赖后就悄悄跑起来的副作用。
+     * <p><b>默认开启</b>：卡住的调用若无人扫描就永远没人发现，
+     * 这是恢复能力的第一道门。显式配置 {@code enabled=false} 可关闭
+     * （例如无执行事实存储的纯治理部署）。
      *
-     * @param enabled         是否启用
+     * @param enabled         是否启用；为空表示默认开启
      * @param intervalSeconds 扫描间隔（秒）
      * @param limit           每类扫描上限
      */
@@ -118,10 +118,10 @@ public record PlatformServerProperties(
         /**
          * 是否启用。
          *
-         * @return 启用返回 {@code true}；未配置时为 {@code false}
+         * @return 启用返回 {@code true}；仅显式 {@code false} 时关闭
          */
         public boolean enabledOrDefault() {
-            return Boolean.TRUE.equals(enabled);
+            return !Boolean.FALSE.equals(enabled);
         }
 
         /**

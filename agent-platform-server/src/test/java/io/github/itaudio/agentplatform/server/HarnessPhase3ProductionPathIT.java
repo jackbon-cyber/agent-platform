@@ -180,7 +180,9 @@ class HarnessPhase3ProductionPathIT {
         assertThat(body.compaction()).containsEntry("triggerMessages", 40)
                 .containsEntry("keepMessages", 10);
         assertThat(body.recoveryScan()).containsEntry("enabled", true);
-        assertThat(body.notImplemented()).anyMatch(item -> item.contains("SIX_LEVEL_COMPACTION"));
+        assertThat(body.compaction()).containsEntry("engine", "PressureGatedSixLevelCompactor")
+                .containsEntry("maxLevel", 6).containsEntry("implemented", true);
+        assertThat(body.notImplemented()).noneMatch(item -> item.contains("SIX_LEVEL_COMPACTION"));
         assertThat(body.events()).anyMatch(event ->
                 event.type() == SessionEventType.OUTPUT_PRODUCED);
 

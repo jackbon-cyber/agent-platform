@@ -58,7 +58,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        classes = io.github.itaudio.agentplatform.server.PlatformServerApplication.class)
+        classes = io.github.itaudio.agentplatform.server.PlatformServerApplication.class,
+        properties = "agent-platform.security.hmac-key=e2e-scenario-test-key")
 class EndToEndScenarioOneTest {
 
     /** 制品仓库在本地磁盘上的根目录名。 */

@@ -6,3 +6,22 @@ agent-platform:
   credential-key-id: test-key
   security:
     hmac-key: phase3-acceptance-hmac-key
+  # 阶段 3 真实端口接线：模型走 HttpModelProvider，知识检索走 HttpRetrievalAdapter
+  # （base-uri 与 api-key 由端到端测试按随机端口动态注入，固定值仅作覆盖缺省）。
+  ports:
+    model-provider:
+      implementation: model.provider.http
+      options:
+        '[model.provider.http]':
+          endpoint: http://127.0.0.1:1/v1/chat/completions
+          api-key: phase3-test-model-key
+    knowledge-retriever:
+      implementation: knowledge.retriever.http
+      options:
+        '[knowledge.retriever.http]':
+          base-uri: http://127.0.0.1:1
+          api-key: phase3-acceptance-key
+  recovery-scan:
+    enabled: true
+    interval-seconds: 3600
+    limit: 10

@@ -29,7 +29,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        classes = io.github.itaudio.agentplatform.server.PlatformServerApplication.class)
+        classes = io.github.itaudio.agentplatform.server.PlatformServerApplication.class,
+        properties = "agent-platform.security.hmac-key=plugin-deploy-test-key")
 class AgentDeployAgainstRealPlatformTest {
 
     /** 平台端口。 */

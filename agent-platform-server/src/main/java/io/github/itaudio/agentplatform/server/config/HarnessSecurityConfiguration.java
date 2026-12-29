@@ -10,6 +10,7 @@ import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -29,8 +30,11 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class HarnessSecurityConfiguration implements WebMvcConfigurer {
 
-    /** 阶段 3 HTTP 执行入口路径。 */
+    /** 执行入口路径。 */
     public static final String INVOKE_PATH = "/api/v1/agents/invoke";
+
+    /** 执行入口及其证据、签名定义发布子路径。 */
+    public static final String INVOKE_SUBPATHS = "/api/v1/agents/invoke/**";
 
     /** 阶段 3 执行证据路径。 */
     public static final String EVIDENCE_PATH = "/api/v1/agents/invoke/evidence/**";
@@ -69,45 +73,84 @@ public class HarnessSecurityConfiguration implements WebMvcConfigurer {
      * {@link TenantResolver#currentTenant()}；若这里仍用固定的默认租户，
      * 验签出的租户声明就不会传导到注册中心与审计，跨租户隔离形同虚设。
      *
+     * <p><b>为什么不另起 Bean 名</b>：{@code PlatformServerConfiguration}
+     * 已声明 {@code platformTenantResolver}，且不允许 Bean 定义覆盖；
+     * 本配置用 {@code @Primary} 覆盖其<b>类型候选</b>，
+     * 保持全局只有一个租户解析事实来源，同时不改动既有配置类签名。
+     *
      * @return 由 HMAC 声明驱动的租户解析器
      */
     @Bean
-    public TenantResolver platformTenantResolver(PlatformServerProperties properties) {
-        return new RequestClaimTenantResolver(properties.tenantIdOrDefault());
+    @Primary
+    public TenantResolver harnessClaimTenantResolver(PlatformServerProperties properties) {
+        return new RequestClaimTenantResolver(properties.tenantIdOrDefault(), policy);
     }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(interceptor)
-                .addPathPatterns(List.of(INVOKE_PATH, EVIDENCE_PATH));
+                .addPathPatterns(List.of(INVOKE_SUBPATHS));
     }
 
-    /** 从已验签请求属性读取租户；未走签名入口时回退配置默认租户。 */
+    /** 从已验签请求属性或令牌头读取租户；无有效签名时回退配置默认租户。 */
     private static final class RequestClaimTenantResolver implements TenantResolver {
 
         /** 默认租户标识。 */
         private final String defaultTenant;
 
+        /** 签名令牌策略。 */
+        private final InvocationTokenPolicy policy;
+
         /**
          * 构造解析器。
          *
          * @param defaultTenant 默认租户标识
+         * @param policy        签名令牌策略
          */
-        private RequestClaimTenantResolver(String defaultTenant) {
+        private RequestClaimTenantResolver(
+                String defaultTenant, InvocationTokenPolicy policy) {
             this.defaultTenant = defaultTenant;
+            this.policy = policy;
         }
 
+        /**
+         * 解析当前租户。
+         *
+         * <p><b>为什么还要校验令牌头</b>：拦截器只保护执行入口，治理面端点（如审计检索）
+         * 不设置 {@link HarnessInvocationInterceptor#CLAIMS_ATTRIBUTE}。
+         * 对令牌头做 HMAC 验签后再取租户，让已签名的治理请求也落在自身租户上下文；
+         * 无效令牌一律回落默认租户，不会越权读取其它租户数据。
+         *
+         * @return 当前租户标识
+         */
         @Override
         public String currentTenant() {
             return currentServletRequest()
-                    .map(request -> request.getAttribute(
-                            HarnessInvocationInterceptor.CLAIMS_ATTRIBUTE))
-                    .filter(claims -> claims instanceof Map<?, ?>)
-                    .map(claims -> (Map<?, ?>) claims)
-                    .map(claims -> claims.get("tenant"))
-                    .map(String::valueOf)
+                    .map(this::claimTenant)
                     .filter(tenant -> !tenant.isBlank())
                     .orElse(defaultTenant);
+        }
+
+        /**
+         * 从请求中解析已验签的租户声明。
+         *
+         * @param request 当前请求
+         * @return 租户标识；无有效声明时返回空串
+         */
+        private String claimTenant(HttpServletRequest request) {
+            Object claims = request.getAttribute(HarnessInvocationInterceptor.CLAIMS_ATTRIBUTE);
+            if (claims instanceof Map<?, ?> map && map.get("tenant") != null) {
+                return String.valueOf(map.get("tenant"));
+            }
+            String token = request.getHeader(HarnessInvocationInterceptor.TOKEN_HEADER);
+            if (token == null || token.isBlank()) {
+                return "";
+            }
+            try {
+                return policy.verify(token).getOrDefault("tenant", "");
+            } catch (SecurityException exception) {
+                return "";
+            }
         }
 
         /**

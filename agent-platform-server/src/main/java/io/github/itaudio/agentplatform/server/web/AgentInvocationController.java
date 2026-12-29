@@ -7,6 +7,7 @@ import io.github.itaudio.agentplatform.server.security.HarnessInvocationIntercep
 import io.github.itaudio.agentplatform.server.service.AuditService;
 import io.github.itaudio.agentplatform.spi.capability.AgentInvoker;
 import io.github.itaudio.agentplatform.spi.governance.AgentSession;
+import io.github.itaudio.agentplatform.spi.governance.AgentVersion;
 import io.github.itaudio.agentplatform.spi.governance.AuditAction;
 import io.github.itaudio.agentplatform.spi.governance.AuditResult;
 import io.github.itaudio.agentplatform.spi.governance.CurrentVersionPointer;
@@ -81,6 +82,9 @@ public final class AgentInvocationController {
     /** 当前生效版本指针。 */
     private final CurrentVersionPointer currentVersions;
 
+    /** 注册中心服务 —— 签名发布子入口复用既有发布逻辑。 */
+    private final io.github.itaudio.agentplatform.server.service.AgentRegistryService registryService;
+
     /** 恢复扫描调度器；未启用时为空。 */
     private final ObjectProvider<RecoveryScanScheduler> recoveryScanScheduler;
 
@@ -93,6 +97,7 @@ public final class AgentInvocationController {
      * @param auditService          审计服务
      * @param versionStore          版本存储
      * @param currentVersions       当前生效版本指针
+     * @param registryService      注册中心服务
      * @param recoveryScanScheduler 恢复扫描调度器（可选）
      */
     public AgentInvocationController(
@@ -102,6 +107,7 @@ public final class AgentInvocationController {
             AuditService auditService,
             AgentVersionStore versionStore,
             CurrentVersionPointer currentVersions,
+            io.github.itaudio.agentplatform.server.service.AgentRegistryService registryService,
             ObjectProvider<RecoveryScanScheduler> recoveryScanScheduler) {
         this.agentRuntime = agentRuntime;
         this.sessionManager = sessionManager;
@@ -109,7 +115,34 @@ public final class AgentInvocationController {
         this.auditService = auditService;
         this.versionStore = versionStore;
         this.currentVersions = currentVersions;
+        this.registryService = registryService;
         this.recoveryScanScheduler = recoveryScanScheduler;
+    }
+
+    /**
+     * 在签名执行入口下发布智能体版本 —— 注册中心本身不加鉴权（保持既有治理契约），
+     * 但阶段 3 的跨租户定义发布必须经已验签声明归属租户。
+     *
+     * <p><b>为什么不直接调 {@code AgentController}</b>：它面向单租户治理面，
+     * 不读签名声明；本子入口复用同一 {@link io.github.itaudio.agentplatform.server.service.AgentRegistryService}
+     * 的发布逻辑，租户由 {@code TenantResolver} 从 HMAC 声明取得。
+     *
+     * @param request     发布请求
+     * @param httpRequest 已通过 HMAC 验签的 HTTP 请求
+     * @return 发布后的版本
+     */
+    @PostMapping("/invoke/publish")
+    public ResponseEntity<AgentVersion> publish(
+            @RequestBody AgentController.PublishRequest request, HttpServletRequest httpRequest) {
+        String tenant = HarnessInvocationInterceptor.tenantOf(httpRequest);
+        String actor = HarnessInvocationInterceptor.actorOf(httpRequest);
+        AgentVersion published = registryService.publish(
+                request.agentName(), request.version(), request.specYaml(),
+                request.owner(), actor);
+        if (!tenant.equals(published.tenantId())) {
+            throw new SecurityException("发布租户与已验签声明不一致");
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(published);
     }
 
     /**

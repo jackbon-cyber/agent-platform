@@ -134,7 +134,9 @@ public final class OfficialSpecReader {
         if (compaction != null) {
             compactionSpec = new OfficialSpec.CompactionSpec(
                     integer(compaction, "triggerMessages"),
-                    integer(compaction, "keepMessages"));
+                    integer(compaction, "keepMessages"),
+                    integer(compaction, "triggerTokens"),
+                    integer(compaction, "keepRecentUserMessages"));
         }
 
         return new OfficialSpec(

@@ -153,6 +153,9 @@ public final class SandboxCapability implements AgentCapability, ConfigKeyAwareC
      */
     private final Map<SandboxIsolationKey, String> leases = new ConcurrentHashMap<>();
 
+    /** 休眠时保存的快照元数据 —— 键含会话与沙箱维度，不落在 VM 内。 */
+    private final Map<SandboxIsolationKey, String> snapshots = new ConcurrentHashMap<>();
+
     /** 已投递的产物记录 —— 供审计与追溯。 */
     private final List<ArtifactDelivery> artifactDeliveries = new ArrayList<>();
 
@@ -266,14 +269,57 @@ public final class SandboxCapability implements AgentCapability, ConfigKeyAwareC
                 continue;
             }
             try {
-                reclaim(key);
+                if (backend.supportsSnapshot()) {
+                    // 支持快照的后端（如 microVM）：保存内存与磁盘现场并休眠，
+                    // 不销毁实例 —— 唤醒后继续原有工作区。
+                    backend.suspend(key);
+                    snapshots.put(key, key.compositeId());
+                } else {
+                    // 不支持快照的后端：按既有语义回收实例与临时文件，
+                    // 不留「休眠」的假象。
+                    reclaim(key);
+                }
                 reclaimed++;
             } catch (RuntimeException failure) {
-                // 回收失败不影响其余实例的回收。
+                // 回收 / 休眠失败不影响其余实例 —— 失败留待下次扫描重试。
                 continue;
             }
         }
         return reclaimed;
+    }
+
+    /**
+     * 按需唤醒已快照休眠的沙箱 —— 不重建工作现场。
+     *
+     * <p><b>为什么与 {@link #createSandbox} 分开</b>：
+     * 唤醒从快照恢复内存与磁盘状态，实例与会话归属保持不变；
+     * 若没有快照，则调用方应走 {@link #createSandbox} 重新创建。
+     *
+     * @param sessionId 会话标识；不可为空白
+     * @param sandboxId 沙箱标识；不可为空白
+     * @return 唤醒后的沙箱实例；不存在快照时抛 {@link IllegalStateException}
+     * @throws IllegalStateException 本能力未装配或该实例未处于快照休眠状态时抛出
+     */
+    public SandboxInstance resumeSandbox(String sessionId, String sandboxId) {
+        requireAssembled();
+        SandboxIsolationKey key = resolveOwnedKey(sessionId, sandboxId);
+        if (!snapshots.containsKey(key)) {
+            throw new IllegalStateException(
+                    "沙箱 " + key.compositeId() + " 未处于快照休眠状态，无法唤醒");
+        }
+        backend.resume(key);
+        snapshots.remove(key);
+        touch(key);
+        return instances.get(key);
+    }
+
+    /**
+     * 返回当前处于快照休眠状态的隔离标识。
+     *
+     * @return 休眠实例集合的不可变副本
+     */
+    public Set<SandboxIsolationKey> suspendedSandboxes() {
+        return Set.copyOf(snapshots.keySet());
     }
 
     /**
@@ -312,6 +358,10 @@ public final class SandboxCapability implements AgentCapability, ConfigKeyAwareC
             throw new IllegalArgumentException("执行请求标识不能为空");
         }
         SandboxIsolationKey key = resolveOwnedKey(sessionId, sandboxId);
+        if (snapshots.containsKey(key)) {
+            // 休眠中的沙箱必须先唤醒再执行 —— 否则命令会落到一个已停止的 VM 上。
+            resumeSandbox(sessionId, sandboxId);
+        }
         touch(key);
 
         if (!acquireLease(key, holderId)) {
@@ -537,10 +587,10 @@ public final class SandboxCapability implements AgentCapability, ConfigKeyAwareC
                     "能力 " + CAPABILITY_ID + " 的配置 " + CONFIG_IDLE_TIMEOUT_SECONDS + " 不能为负数");
         }
         String isolation = CapabilityConfigs.stringValue(context, CAPABILITY_ID, CONFIG_ISOLATION, null);
-        if (isolation != null && !Set.of("PROCESS", "CONTAINER").contains(isolation)) {
+        if (isolation != null && !Set.of("PROCESS", "CONTAINER", "MICROVM").contains(isolation)) {
             throw new IllegalArgumentException(
                     "能力 " + CAPABILITY_ID + " 的配置 " + CONFIG_ISOLATION
-                            + " 只支持 [PROCESS, CONTAINER]，收到: " + isolation);
+                            + " 只支持 [PROCESS, CONTAINER, MICROVM]，收到: " + isolation);
         }
     }
 
@@ -724,6 +774,7 @@ public final class SandboxCapability implements AgentCapability, ConfigKeyAwareC
         instances.remove(key);
         leases.remove(key);
         lastActivity.remove(key);
+        snapshots.remove(key);
     }
 
     /**

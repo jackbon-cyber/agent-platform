@@ -6,6 +6,7 @@ import io.github.itaudio.agentplatform.spi.port.PortCapability;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -90,6 +91,29 @@ public final class LocalEvalDatasetAdapter implements EvalDatasetPort {
     @Override
     public List<String> versions() {
         return List.copyOf(datasets.keySet());
+    }
+
+    @Override
+    public void save(EvalDataset dataset) {
+        if (dataset == null) {
+            throw new IllegalArgumentException("评估数据集不能为空");
+        }
+        // 按样本标识合并，保留既有样本的版本归因：
+        // 同一失败在后续模型版本再次出现时，首次归因不能被覆盖。
+        Map<String, EvalSample> merged = new LinkedHashMap<>();
+        EvalDataset existing = datasets.get(dataset.version());
+        if (existing != null) {
+            for (EvalSample sample : existing.sampleList()) {
+                merged.put(sample.sampleId(), sample);
+            }
+        }
+        for (EvalSample sample : dataset.sampleList()) {
+            merged.putIfAbsent(sample.sampleId(), sample);
+        }
+        datasets.put(dataset.version(), new EvalDataset(dataset.version(), new ArrayList<>(merged.values())));
+        if (currentVersion == null) {
+            currentVersion = dataset.version();
+        }
     }
 
     /**

@@ -89,6 +89,21 @@ public interface EvalDatasetPort extends CapabilityAware {
     }
 
     /**
+     * 写入或更新指定版本的数据集。
+     *
+     * <p><b>为什么写入是端口的一等方法</b>：
+     * 失败案例沉淀成 Eval 样本（内循环）需要有明确的落点，
+     * 否则样本只能停留在内存里，跨进程不可见。
+     * 同版本再次写入按样本标识合并，不覆盖既有样本。
+     *
+     * @param dataset 数据集；不可为 {@code null}
+     * @throws EvalDatasetException 写入失败时抛出（错误须可定位）
+     */
+    default void save(EvalDataset dataset) {
+        throw new EvalDatasetException("当前实现不支持写入评估数据集: " + id());
+    }
+
+    /**
      * 评估数据集端口的失败异常。
      *
      * <p><b>零技术栈</b>：本异常类型只携带字符串信息。

@@ -283,6 +283,7 @@ docker exec agent-platform-postgres psql -U bi_reader -d agent_platform_bi -c \
 | `StaleCallScanner` / `LateArrivalHandler` | 恢复扫描与迟到处置（扫描默认关闭，只分流不重放） |
 | `ExecutionMetricsExporter` | 执行度量接入 Micrometer，未知与超时独立成指标 |
 | `EvalSampleFactory` | 失败调用导出为回归样本（默认脱敏） |
+| `EvalSampleSink` + `EvalDatasetPort.save` | 失败自动沉淀为带模型/提示词版本归因的 Eval 样本；文件与内置适配器均支持按标识合并写入 |
 | `PromptVersion` | 追踪中记录提示词版本标识与摘要 |
 
 ---

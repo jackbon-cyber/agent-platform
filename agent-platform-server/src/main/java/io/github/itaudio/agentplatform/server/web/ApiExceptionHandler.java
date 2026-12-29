@@ -112,6 +112,12 @@ public class ApiExceptionHandler {
                 .body(ApiError.of(ApiError.CODE_CONFLICT, exception.getMessage(), null));
     }
 
+    @ExceptionHandler(SecurityException.class)
+    public ResponseEntity<ApiError> handleSecurity(SecurityException exception) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(ApiError.of(ApiError.CODE_PERMISSION_DENIED, exception.getMessage(), null));
+    }
+
     /**
      * 兜底异常。
      *

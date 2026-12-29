@@ -631,6 +631,25 @@ PromptVersion version = PromptVersion.of("support-agent.system.v3", systemPrompt
 // version.digest() 可比较、不可还原；版本内容本身归配置中心管理
 ```
 
+### P1 / P2 常驻 Agent 工程能力
+
+按「任务状态可恢复 → 工具与权限边界 → 上下文与记忆成本 → Eval 飞轮」的顺序落地：
+
+| 阶段 | 组件 | 作用 |
+|---|---|---|
+| P1-1 | `FirecrackerSandboxBackend` / `SandboxCapability` | microVM 隔离、快照休眠/唤醒、空闲回收；不可用时明确失败不静默退化 |
+| P1-2 | `HelperContextOffloader` / `HelperOffloadResult` / `AlwaysOnMainChainService.invokeSandboxTool` | Helper 大输出外置到沙箱文件，主上下文只保留简短结论与路径引用；只读 inspection 免审批，写命令 Fail-Closed 走人工批准 |
+| P2-1 | `StablePrefixPromptComposer` / `ContextCompactor` / `LayeredMemoryStore` | 稳定前缀与段级哈希定位缓存失效；Token 预算触发 Compaction 并保留最近面向用户消息；Profile/Log/Notes 分层记忆 |
+| P2-2 | `EvalSampleSink` / `AlwaysOnMainChainService.invokeToolWithEval` / `EvalDatasetPort.save` | 可比较失败经默认脱敏沉淀成 Eval 样本，带模型与提示词版本归因；`UNKNOWN`/`TIMEOUT`/审批未放行不进回归集，重复失败保留首次归因 |
+
+```java
+// 只沉淀 FAILED/CANCELLED，输入经 RedactionPolicy.defaults() 脱敏
+ToolExecutionOutcome outcome = mainChain.invokeToolWithEval(
+        event, leaseId, stepId, "order:query", "read", inputArgs,
+        "grok-3.1", "prompt-v12", args -> callOrderApi(args));
+// outcome.trace() 带提示词版本归属，可按模型/提示词版本比较回归通过率
+```
+
 ### 步骤 6：验证
 
 ```bash

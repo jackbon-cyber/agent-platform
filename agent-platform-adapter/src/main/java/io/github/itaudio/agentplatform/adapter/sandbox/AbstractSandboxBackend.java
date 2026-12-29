@@ -77,6 +77,21 @@ public abstract class AbstractSandboxBackend implements SandboxBackend {
     private final Map<SandboxIsolationKey, SandboxPolicy> policies = new ConcurrentHashMap<>();
 
     /**
+     * 根据 {@link SandboxPolicy#isolation()} 返回后端对应的隔离模式标识。
+     *
+     * <p><b>为什么要翻译而不是直接传枚举名</b>：
+     * 不同执行环境表达「进程级隔离」与「独立虚机」的手段不同；
+     * 平台侧只表达治理意图（{@code PROCESS} / {@code CONTAINER}），
+     * 由后端把它翻译成真实启动参数。
+     *
+     * @param isolation 平台隔离模式；不可为 {@code null}
+     * @return 后端隔离模式标识；不可为空白
+     */
+    protected String isolationArgument(SandboxPolicy.Isolation isolation) {
+        return isolation.name().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
      * 创建沙箱 —— 后端特有动作。
      *
      * <p>实现方负责把资源限制与隔离模式真实落到执行环境上。
@@ -155,6 +170,17 @@ public abstract class AbstractSandboxBackend implements SandboxBackend {
     @Override
     public abstract boolean available();
 
+    /**
+     * 创建阶段的独立超时预算（秒）。
+     *
+     * <p><b>为什么不能复用 {@link SandboxPolicy#timeoutSeconds()}</b>：
+     * 那是<b>单条命令的执行超时</b>，可能短至 1~5 秒；
+     * 而创建沙箱（拉取镜像 / 启动容器或虚机）在容器运行时上常需数十秒。
+     * 若用执行超时约束创建，CLI 会在容器尚未启动完成时被强杀，
+     * 留下 {@code Created} 状态的孤儿容器，且报错输出为空、极难诊断。
+     */
+    private static final Duration CREATE_TIMEOUT = Duration.ofSeconds(60);
+
     @Override
     public final SandboxInstance create(
             SandboxIsolationKey key, String image, SandboxPolicy policy) {
@@ -165,7 +191,12 @@ public abstract class AbstractSandboxBackend implements SandboxBackend {
         if (policy == null) {
             throw new IllegalArgumentException("沙箱策略不能为空");
         }
-        createBackend(key, image, policy, Duration.ofSeconds(policy.timeoutSeconds()));
+        // 创建超时与执行超时解耦 —— 创建预算至少覆盖创建阶段本身，
+        // 且不得短于执行超时，避免长命令的场景下创建阶段先超时。
+        Duration creationBudget = CREATE_TIMEOUT.compareTo(Duration.ofSeconds(policy.timeoutSeconds())) >= 0
+                ? CREATE_TIMEOUT
+                : Duration.ofSeconds(policy.timeoutSeconds());
+        createBackend(key, image, policy, creationBudget);
         // 登记创建时生效的策略 —— 执行阶段的超时上限由它决定。
         policies.put(key, policy);
         return new SandboxInstance(key, image, id());
@@ -179,6 +210,59 @@ public abstract class AbstractSandboxBackend implements SandboxBackend {
         }
         SandboxPolicy policy = policyOf(key);
         return executeInBackend(key, command, Duration.ofSeconds(policy.timeoutSeconds()));
+    }
+
+    @Override
+    public final boolean supportsSnapshot() {
+        return supportsSnapshotBackend();
+    }
+
+    /**
+     * 声明本后端是否支持快照 —— 默认 {@code false}，支持快照的子类覆写为 {@code true}。
+     *
+     * @return 支持快照返回 {@code true}
+     */
+    protected boolean supportsSnapshotBackend() {
+        return false;
+    }
+
+    /**
+     * 休眠沙箱并保存快照 —— 后端特有动作。
+     *
+     * <p>声明了 {@link #supportsSnapshot()} 的后端必须覆写本方法；
+     * 其余后端保持默认拒绝，不让调用方误以为「休眠」已生效。
+     *
+     * @param key 隔离标识
+     * @throws SandboxBackendException 后端不支持快照或保存失败时抛出
+     */
+    protected void suspendBackend(SandboxIsolationKey key) {
+        throw new SandboxBackendException(
+                "后端 " + id() + " 不支持快照休眠: " + key.compositeId());
+    }
+
+    /**
+     * 从快照唤醒沙箱 —— 后端特有动作。
+     *
+     * @param key 隔离标识
+     * @throws SandboxBackendException 后端不支持快照或恢复失败时抛出
+     */
+    protected void resumeBackend(SandboxIsolationKey key) {
+        throw new SandboxBackendException(
+                "后端 " + id() + " 不支持快照唤醒: " + key.compositeId());
+    }
+
+    @Override
+    public final void suspend(SandboxIsolationKey key) {
+        requireKey(key);
+        policyOf(key);
+        suspendBackend(key);
+    }
+
+    @Override
+    public final void resume(SandboxIsolationKey key) {
+        requireKey(key);
+        policyOf(key);
+        resumeBackend(key);
     }
 
     @Override

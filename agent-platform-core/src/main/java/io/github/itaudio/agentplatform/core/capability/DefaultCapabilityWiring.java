@@ -30,6 +30,7 @@ import io.github.itaudio.agentplatform.adapter.mindstate.local.InMemoryMindState
 import io.github.itaudio.agentplatform.adapter.sandbox.cli.CommandLineAvailabilityProbe;
 import io.github.itaudio.agentplatform.adapter.sandbox.cli.CommandLineRunner;
 import io.github.itaudio.agentplatform.adapter.sandbox.container.ContainerSandboxBackend;
+import io.github.itaudio.agentplatform.adapter.sandbox.firecracker.FirecrackerSandboxBackend;
 import io.github.itaudio.agentplatform.adapter.sandbox.kubernetes.KubernetesSandboxBackend;
 import io.github.itaudio.agentplatform.adapter.skill.file.FileSkillRepository;
 import io.github.itaudio.agentplatform.spi.capability.AgentCapability;
@@ -115,6 +116,9 @@ public final class DefaultCapabilityWiring {
 
     /** 编排集群后端的可执行文件名。 */
     private static final String KUBECTL_EXECUTABLE = "kubectl";
+
+    /** Firecracker CLI 的可执行文件名。 */
+    private static final String FIRECRACKER_EXECUTABLE = "firecrackerctl";
 
     /** 全部不可用时占位后端的标识。 */
     public static final String UNAVAILABLE_BACKEND_ID = "unavailable";
@@ -364,10 +368,12 @@ public final class DefaultCapabilityWiring {
     }
 
     /**
-     * 默认探测 —— 容器优先，其次编排集群。
+     * 默认探测 —— microVM 优先，其次容器，最后编排集群。
      *
-     * <p>探测的是<b>后端真的可用</b>（daemon 可达 / 集群可达），
+     * <p>探测的是<b>后端真的可用</b>（daemon 可达 / 集群可达 / 虚拟化可用），
      * 不是「可执行文件在 PATH 里」。
+     * microVM 排在首位，因为常驻 Agent 的云端电脑以强隔离与快照休眠为首选；
+     * 开发与无虚拟化环境仍可自动落到容器 / 编排集群后端。
      *
      * @return 后端选择结果
      */
@@ -375,19 +381,28 @@ public final class DefaultCapabilityWiring {
         CommandLineRunner runner = new CommandLineRunner();
         CommandLineAvailabilityProbe probe = new CommandLineAvailabilityProbe(runner);
 
-        // 先看可执行文件在不在 —— 不在就<b>连探测都不必做</b>，
-        // 省掉一次进程创建（文件不存在时启动必然失败）。
+        // 先看可执行文件在不在 —— 不在就连探测都不必做，省掉一次进程创建。
+        boolean firecrackerExecutablePresent = isExecutableAvailable(FIRECRACKER_EXECUTABLE);
         boolean dockerExecutablePresent = isExecutableAvailable(DOCKER_EXECUTABLE);
         boolean kubectlExecutablePresent = isExecutableAvailable(KUBECTL_EXECUTABLE);
 
+        boolean firecrackerUsable = firecrackerExecutablePresent
+                && new FirecrackerSandboxBackend.CommandLineAvailabilityProbe(
+                        runner, FIRECRACKER_EXECUTABLE).available();
         // docker 在 PATH 里但 daemon 没起 —— 这是「不可用」，
         // 但不能因此就跳过 kubectl：编排集群后端可能恰恰是这台机器上唯一能用的。
-        // 因此两者<b>独立探测</b>，而不是「docker 不可用就不看 kubectl」。
         boolean dockerUsable = dockerExecutablePresent
                 && probe.isDockerDaemonReachable(DOCKER_EXECUTABLE);
         boolean kubectlUsable = kubectlExecutablePresent
                 && probe.isKubernetesClusterReachable(KUBECTL_EXECUTABLE);
 
+        if (firecrackerUsable) {
+            FirecrackerSandboxBackend backend = new FirecrackerSandboxBackend(
+                    runner, FIRECRACKER_EXECUTABLE,
+                    Path.of(System.getProperty("java.io.tmpdir")), () -> true);
+            return new SandboxBackendSelection(
+                    FirecrackerSandboxBackend.BACKEND_ID, backend, "");
+        }
         if (dockerUsable) {
             ContainerSandboxBackend backend = new ContainerSandboxBackend(
                     runner, DOCKER_EXECUTABLE, () -> true);
@@ -404,11 +419,9 @@ public final class DefaultCapabilityWiring {
             return new SandboxBackendSelection(
                     KubernetesSandboxBackend.BACKEND_ID, backend, "");
         }
-        // 两者都不可用 —— 返回占位后端，由 SandboxCapability 在装配期拒绝。
-        // 原因消息区分「可执行文件缺失」与「存在但服务不可达」——
-        // 这两种情况的处置动作完全不同（前者装 CLI，后者起服务）。
+        // 三者都不可用 —— 返回占位后端，由 SandboxCapability 在装配期拒绝。
         String reason = describeUnavailableBackends(
-                dockerExecutablePresent, kubectlExecutablePresent);
+                firecrackerExecutablePresent, dockerExecutablePresent, kubectlExecutablePresent);
         return new SandboxBackendSelection(
                 UNAVAILABLE_BACKEND_ID, new UnavailableSandboxBackend(reason), reason);
     }
@@ -420,14 +433,26 @@ public final class DefaultCapabilityWiring {
      * 前者的处置是「安装 CLI」，后者的处置是「启动 daemon / 连集群」。
      * 混在一句里，运维只能自己猜该做哪件事。
      *
+     * @param firecrackerExecutablePresent Firecracker CLI 是否存在
      * @param dockerExecutablePresent docker 可执行文件是否存在
      * @param kubectlExecutablePresent kubectl 可执行文件是否存在
      * @return 可用性诊断文本
      */
     private static String describeUnavailableBackends(
-            boolean dockerExecutablePresent, boolean kubectlExecutablePresent) {
+            boolean firecrackerExecutablePresent,
+            boolean dockerExecutablePresent,
+            boolean kubectlExecutablePresent) {
         StringBuilder reason = new StringBuilder();
         reason.append("沙箱后端在当前环境均不可用：");
+        if (firecrackerExecutablePresent) {
+            reason.append("microVM 后端的 ")
+                    .append(FIRECRACKER_EXECUTABLE)
+                    .append(" 可执行文件存在，但虚拟化环境不可用");
+        } else {
+            reason.append("microVM 后端需要 ").append(FIRECRACKER_EXECUTABLE)
+                    .append(" 可执行文件（未在 PATH 中找到）");
+        }
+        reason.append("；");
         if (dockerExecutablePresent) {
             reason.append("容器化后端的 ")
                     .append(DOCKER_EXECUTABLE)

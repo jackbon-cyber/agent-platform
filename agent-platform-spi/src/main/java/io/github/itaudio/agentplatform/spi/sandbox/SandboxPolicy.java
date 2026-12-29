@@ -49,11 +49,14 @@ public record SandboxPolicy(
      */
     public enum Isolation {
 
-        /** 进程级隔离。 */
+        /** 进程级隔离 —— 同一虚机内以独立进程执行，隔离强度最低。 */
         PROCESS,
 
-        /** 容器级隔离。 */
-        CONTAINER
+        /** 容器级隔离 —— 独立容器 / Pod 执行。 */
+        CONTAINER,
+
+        /** microVM 级隔离 —— 每用户一台独立轻量虚机（Firecracker）。 */
+        MICROVM
     }
 
     /**

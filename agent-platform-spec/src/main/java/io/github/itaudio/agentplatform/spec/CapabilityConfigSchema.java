@@ -204,7 +204,7 @@ public final class CapabilityConfigSchema {
                         ConfigKey.typeKey("timeoutSeconds", Integer.class),
                         ConfigKey.typeKey("idleTimeoutSeconds", Integer.class),
                         ConfigKey.typeKey("imageWhitelist", List.class),
-                        ConfigKey.enumKey("isolation", "PROCESS", "CONTAINER"),
+                        ConfigKey.enumKey("isolation", "PROCESS", "CONTAINER", "MICROVM"),
                         // 资源上限 —— 与执行环境无关，翻译到后端时落到真实参数上。
                         ConfigKey.typeKey("cpuLimit", Double.class),
                         ConfigKey.typeKey("memoryLimitMb", Integer.class),

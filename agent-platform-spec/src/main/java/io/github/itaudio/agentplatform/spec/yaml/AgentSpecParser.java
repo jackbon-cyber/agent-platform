@@ -295,7 +295,11 @@ public final class AgentSpecParser {
         if (node == null) {
             return null;
         }
-        return new CompactionSpec(integer(node, "triggerMessages"), integer(node, "keepMessages"));
+        return new CompactionSpec(
+                integer(node, "triggerMessages"),
+                integer(node, "keepMessages"),
+                integer(node, "triggerTokens"),
+                integer(node, "keepRecentUserMessages"));
     }
 
     /**

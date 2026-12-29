@@ -183,6 +183,19 @@ public final class SpecValidator {
                         "compaction.keepMessages 保留的消息条数不能大于触发条数: "
                                 + compaction.keepMessages() + " > " + compaction.triggerMessages()));
             }
+            if (compaction.triggerTokens() != null && compaction.triggerTokens() <= 0) {
+                violations.add(new SpecViolation(
+                        "compaction.triggerTokens",
+                        "compaction.triggerTokens 触发压缩的 Token 预算必须为正数: "
+                                + compaction.triggerTokens()));
+            }
+            if (compaction.keepRecentUserMessages() != null
+                    && compaction.keepRecentUserMessages() <= 0) {
+                violations.add(new SpecViolation(
+                        "compaction.keepRecentUserMessages",
+                        "compaction.keepRecentUserMessages 保留的用户消息条数必须为正数: "
+                                + compaction.keepRecentUserMessages()));
+            }
         }
     }
 

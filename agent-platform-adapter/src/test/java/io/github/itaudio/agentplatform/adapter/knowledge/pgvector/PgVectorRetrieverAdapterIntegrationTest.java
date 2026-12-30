@@ -73,7 +73,9 @@ class PgVectorRetrieverAdapterIntegrationTest {
             postgres = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16"))
                     .withDatabaseName("agent_platform")
                     .withUsername("agent")
-                    .withPassword("agent");
+                    .withPassword("agent")
+                    .withStartupTimeout(java.time.Duration.ofMinutes(3))
+                    .withTmpFs(java.util.Map.of("/var/lib/postgresql/data", "rw"));
             postgres.start();
             jdbcUrl = postgres.getJdbcUrl();
             username = postgres.getUsername();

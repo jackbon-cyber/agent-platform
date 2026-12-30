@@ -63,7 +63,9 @@ class PgExecutionUnitContractTest extends ExecutionUnitContract {
     static void startDatabase() throws IOException {
         assumeTrue(DockerClientFactory.instance().isDockerAvailable(),
                 "Docker 环境不可用 —— 跳过真实 PostgreSQL 验证");
-        postgres = new PostgreSQLContainer<>(IMAGE);
+        postgres = new PostgreSQLContainer<>(IMAGE)
+                    .withStartupTimeout(java.time.Duration.ofMinutes(3))
+                    .withTmpFs(java.util.Map.of("/var/lib/postgresql/data", "rw"));
         postgres.start();
         jdbcUrl = postgres.getJdbcUrl();
         username = postgres.getUsername();

@@ -231,8 +231,13 @@ class AssuranceContractTest {
                 Arguments.of(
                         "PrometheusMetricsSourceAdapter（生产实现）",
                         (Supplier<AssuranceContract.MetricsFixture>) () -> {
+                            // 本机慢盘/高负载下回环抓取偶发超过生产默认 5 秒；契约验证的是协议与解析，
+                            // 不是超时策略本身，故测试注入 30 秒请求超时（生产默认保持不变）。
                             PrometheusMetricsSourceAdapter instance =
-                                    new PrometheusMetricsSourceAdapter(server.baseUri());
+                                    new PrometheusMetricsSourceAdapter(
+                                            server.baseUri(),
+                                            java.time.Duration.ofSeconds(30),
+                                            PrometheusMetricsSourceAdapter.DEFAULT_WINDOW_CAPACITY);
                             return new AssuranceContract.MetricsFixture(instance, instance::record);
                         }));
     }

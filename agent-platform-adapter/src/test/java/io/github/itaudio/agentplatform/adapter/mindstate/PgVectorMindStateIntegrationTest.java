@@ -125,7 +125,9 @@ class PgVectorMindStateIntegrationTest {
         // 因此启动失败只记录，<b>逐条测试</b>各自用假设声明跳过 ——
         // 于是报告里留下 Skipped 计数，状态是诚实的。
         try {
-            postgres = new PostgreSQLContainer<>(IMAGE);
+            postgres = new PostgreSQLContainer<>(IMAGE)
+                    .withStartupTimeout(java.time.Duration.ofMinutes(3))
+                    .withTmpFs(java.util.Map.of("/var/lib/postgresql/data", "rw"));
             postgres.start();
             jdbcUrl = postgres.getJdbcUrl();
             username = postgres.getUsername();

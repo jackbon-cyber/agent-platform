@@ -4,6 +4,7 @@ import io.github.itaudio.agentplatform.spec.PortImplementationIds;
 import io.github.itaudio.agentplatform.spi.audit.MetricsSourcePort;
 import io.github.itaudio.agentplatform.spi.port.PortCapability;
 import java.io.IOException;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -104,8 +105,12 @@ public final class PrometheusMetricsSourceAdapter implements MetricsSourcePort {
         this.baseUri = URI.create(baseUri.trim());
         this.requestTimeout = requestTimeout;
         this.windowCapacity = windowCapacity;
+        // 指标端点是被观测系统自身暴露的内网/回环地址，必须直连：
+        // 若 JVM 被注入 http.proxyHost（CI、开发机代理工具、其他测试的系统属性），
+        // 回环抓取会误走代理并超时——与 AgentOS IntegrationHubService 的直连修复同理。
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(requestTimeout)
+                .proxy(ProxySelector.of(null))
                 .build();
     }
 
